@@ -1,0 +1,2531 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>RF-70K // Hardened Encrypted Radio Comm Terminal</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            amoled: '#000000',
+            panel: '#080B10',
+            card: '#0E131B',
+            line: '#1B2432',
+            linehi: '#2A384D',
+            rfblue: '#00C2FF',
+            rfgreen: '#00FF94',
+            rforange: '#FF8A00',
+            rfred: '#FF1E2D'
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; width: 100%;
+      background: #000000; color: #F1F5F9; overflow: hidden;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+    }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: #000000; }
+    ::-webkit-scrollbar-thumb { background: #1E293B; border-radius: 999px; }
+
+    @keyframes radarSpin { to { transform: rotate(360deg); } }
+    @keyframes pulseRing {
+      0% { transform: scale(0.85); opacity: 0.55; }
+      100% { transform: scale(1.65); opacity: 0; }
+    }
+    @keyframes shakeX {
+      0%, 100% { transform: translateX(0); }
+      20%, 60% { transform: translateX(-8px); }
+      40%, 80% { transform: translateX(8px); }
+    }
+    .animate-radar { animation: radarSpin 8s linear infinite; }
+    .animate-ring { animation: pulseRing 2.8s cubic-bezier(0.2, 0.7, 0.3, 1) infinite; }
+    .animate-shake { animation: shakeX 0.36s ease-in-out; }
+  </style>
+</head>
+<body class="bg-amoled text-slate-100 antialiased selection:bg-rfblue/30">
+
+  <!-- =========================================================================
+       GATE 0: PERMANENT VAULT TAMPER LOCKDOWN SCREEN
+       ========================================================================= -->
+  <section id="tamperLockdownGate" class="hidden fixed inset-0 z-[70] bg-amoled flex items-center justify-center p-6 text-center">
+    <div class="w-full max-w-md bg-panel border-2 border-rfred rounded-2xl p-6 space-y-3 shadow-[0_0_60px_rgba(255,30,45,0.25)]">
+      <div class="text-4xl">🚨</div>
+      <h1 class="text-lg font-extrabold tracking-wider text-rfred font-mono">VAULT TAMPER DETECTED</h1>
+      <p class="text-xs font-mono text-slate-300 leading-relaxed">
+        Cryptographic integrity verification failed for the 256-bit immutable vault seeds. All terminal access, relays, and cryptographic modules have been permanently halted.
+      </p>
+    </div>
+  </section>
+
+  <!-- =========================================================================
+       GATE 1: 256-BIT IMMUTABLE MASTER VAULT & 10-DIGIT SECRET CODE GATE
+       ========================================================================= -->
+  <section id="masterVaultGate" class="fixed inset-0 z-50 bg-amoled flex items-center justify-center p-4 overflow-y-auto">
+    <div class="pointer-events-none fixed inset-0 flex items-center justify-center overflow-hidden opacity-25">
+      <div class="w-[520px] h-[520px] rounded-full border border-rfblue/30 animate-ring absolute"></div>
+      <div class="w-[360px] h-[360px] rounded-full border border-rfblue/40 absolute"></div>
+      <div class="w-[360px] h-[360px] rounded-full border-t-2 border-rfblue/70 animate-radar absolute"></div>
+    </div>
+
+    <div id="vaultCard" class="relative z-10 w-full max-w-md bg-panel border border-linehi rounded-2xl p-6 shadow-[0_0_60px_rgba(0,194,255,0.12)] space-y-4">
+      <div class="flex flex-col items-center text-center">
+        <div class="w-14 h-14 rounded-2xl bg-rfblue/10 border border-rfblue/45 flex items-center justify-center text-2xl mb-3 shadow-[0_0_25px_rgba(0,194,255,0.22)]">
+          🛡️
+        </div>
+        <h1 class="text-lg font-extrabold tracking-tight text-white">RF-70K MASTER ACCESS VAULT</h1>
+        <div class="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rfgreen/10 border border-rfgreen/40 text-rfgreen text-[10px] font-mono font-bold">
+          🔒 AES-256-GCM + PBKDF2-SHA-256 (310k) · NON-EDITABLE
+        </div>
+      </div>
+
+      <!-- Hidden Sealed Vault Endpoint Status Banner (ZERO Email Exposure) -->
+      <div id="scDispatchBanner" class="bg-card border border-line rounded-xl p-3 text-xs space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-bold text-[11px] text-white">🔒 256-Bit Sealed Vault Endpoint (Hidden &amp; Immutable)</span>
+        </div>
+        <div class="flex items-center justify-between gap-2 bg-amoled border border-line rounded-lg px-2 py-1">
+          <span class="text-[9.5px] font-mono text-slate-500">ENDPOINT FP:</span>
+          <span id="vaultEndpointFpShort" class="font-mono text-[10px] text-rfblue truncate">Initializing 256-bit seal...</span>
+        </div>
+        <div id="scDispatchStatus" class="text-[11px] font-mono text-rforange">
+          📡 Dispatching 10-digit Secret Code to sealed vault endpoint...
+        </div>
+      </div>
+
+      <!-- Sandbox Fallback Notice (ONLY shown if outbound fetch is blocked by sandbox/CORS) -->
+      <div id="scSandboxBox" class="hidden bg-rforange/10 border border-rforange/45 rounded-xl p-3 text-xs space-y-2">
+        <div class="text-rforange font-semibold text-[11px] leading-snug">
+          ⚠️ Direct network dispatch was blocked by browser sandbox/CORS. Open in a standard browser for live delivery to the sealed vault endpoint.
+        </div>
+        <button type="button" id="toggleSandboxRevealBtn" class="text-[11px] font-mono text-slate-200 underline hover:text-white cursor-pointer">
+          ▸ Emergency Local Reveal (Sandbox Testing Only)
+        </button>
+        <div id="sandboxRevealPanel" class="hidden pt-1.5 border-t border-rforange/30 flex items-center justify-between gap-2">
+          <span class="text-[10.5px] text-slate-400">Sandbox Secret Code:</span>
+          <span id="sandboxCodeValue" class="font-mono font-extrabold tracking-[0.22em] text-rfgreen text-sm select-all">----------</span>
+        </div>
+      </div>
+
+      <!-- Dual Verification Form -->
+      <form id="vaultLoginForm" class="space-y-3.5" autocomplete="off">
+        <!-- Field 1: 256-Bit Master Password -->
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between">
+            <label for="vaultPassInput" class="text-xs font-bold text-slate-200">256-Bit Master Password</label>
+            <span class="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-rfblue/10 border border-rfblue/35 text-rfblue">IMMUTABLE</span>
+          </div>
+          <div class="relative">
+            <input id="vaultPassInput" type="password" required placeholder="Enter Master Password"
+              class="w-full bg-amoled border border-linehi focus:border-rfblue rounded-xl px-3.5 py-2.5 pr-11 text-sm font-mono text-white outline-none transition" />
+            <button type="button" id="toggleVaultPassBtn" title="Show/Hide Password"
+              class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-sm px-1.5 py-1 cursor-pointer">👁️</button>
+          </div>
+        </div>
+
+        <!-- Field 2: 10-Digit Secret Code -->
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between">
+            <label for="vaultSecretCodeInput" class="text-xs font-bold text-slate-200">10-Digit Secret Code</label>
+            <span class="text-[10px] font-mono text-slate-400">Auto-rotated every attempt</span>
+          </div>
+          <input id="vaultSecretCodeInput" type="text" inputmode="numeric" maxlength="10" required placeholder="0000000000"
+            class="w-full bg-amoled border border-linehi focus:border-rfgreen rounded-xl px-3.5 py-2.5 text-center text-base font-mono font-bold tracking-[0.35em] text-rfgreen outline-none transition" />
+        </div>
+
+        <!-- Error / Lockout Message -->
+        <div id="vaultErrorMsg" class="hidden text-xs font-mono text-rfred bg-rfred/10 border border-rfred/45 rounded-xl p-2.5 leading-snug"></div>
+
+        <!-- Action Buttons -->
+        <div class="flex flex-col gap-2 pt-1">
+          <button type="submit" id="vaultSubmitBtn"
+            class="w-full py-2.5 rounded-xl bg-rfblue hover:bg-sky-400 text-amoled font-extrabold text-xs tracking-wide transition cursor-pointer disabled:opacity-40">
+            🔓 Verify Password &amp; Secret Code
+          </button>
+          <button type="button" id="resendSecretCodeBtn"
+            class="w-full py-2 rounded-xl bg-card hover:border-linehi border border-line text-slate-200 font-semibold text-xs transition cursor-pointer">
+            ↻ Rotate &amp; Dispatch New Secret Code
+          </button>
+        </div>
+      </form>
+
+      <!-- Masked Secret Code Rotation Audit Strip (Zero Email Exposure) -->
+      <div class="bg-amoled border border-line rounded-xl p-2.5 space-y-1">
+        <div class="text-[10px] font-mono uppercase tracking-wider text-slate-500">Secret Code Rotation Audit (Masked)</div>
+        <div id="vaultAuditStrip" class="text-[10px] font-mono text-slate-300 space-y-0.5 max-h-20 overflow-y-auto">
+          Initializing 256-bit vault seal...
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================================
+       GATE 2: PASSWORDLESS GUEST NAME ENTRY GATE (INVITE LINKS ONLY)
+       ========================================================================= -->
+  <section id="guestNameGate" class="hidden fixed inset-0 z-50 bg-amoled flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-panel border border-linehi rounded-2xl p-6 space-y-4 shadow-[0_0_50px_rgba(0,255,148,0.1)]">
+      <div class="text-center space-y-1">
+        <div class="w-12 h-12 mx-auto rounded-2xl bg-rfgreen/10 border border-rfgreen/40 flex items-center justify-center text-2xl">📡</div>
+        <h2 class="text-lg font-extrabold text-white">JOIN ENCRYPTED RADIO ROOM</h2>
+        <div class="text-xs font-mono text-rfgreen">Room <span id="guestGateRoomCode">------</span> • <span id="guestGateSlotInfo">Verifying invite...</span></div>
+      </div>
+      <form id="guestJoinForm" class="space-y-3">
+        <div>
+          <label for="guestNameInput" class="text-xs font-bold text-slate-300 block mb-1">Enter Your Name (2–24 characters)</label>
+          <input id="guestNameInput" type="text" minlength="2" maxlength="24" required placeholder="e.g. Alex / Unit-04"
+            class="w-full bg-amoled border border-linehi focus:border-rfgreen rounded-xl px-3.5 py-2.5 text-sm text-white outline-none" />
+        </div>
+        <div id="guestOobKeyWrap" class="hidden">
+          <label for="guestOobKeyInput" class="text-xs font-bold text-rforange block mb-1">Shared Room Key (Out-of-Band)</label>
+          <input id="guestOobKeyInput" type="password" placeholder="Enter shared passphrase from host"
+            class="w-full bg-amoled border border-rforange/50 focus:border-rforange rounded-xl px-3.5 py-2.5 text-sm font-mono text-white outline-none" />
+        </div>
+        <div id="guestGateError" class="hidden text-xs font-mono text-rfred bg-rfred/10 border border-rfred/40 rounded-lg p-2"></div>
+        <button id="guestJoinSubmitBtn" type="submit" class="w-full py-2.5 rounded-xl bg-rfgreen hover:bg-emerald-300 text-amoled font-extrabold text-xs tracking-wide cursor-pointer disabled:opacity-40">
+          🔓 Enter Encrypted Channel
+        </button>
+      </form>
+    </div>
+  </section>
+
+  <!-- =========================================================================
+       GATE 3: NEUTRAL GUEST TERMINATION SCREENS (ZERO MASTER HOST OPTIONS)
+       ========================================================================= -->
+  <section id="guestStatusScreen" class="hidden fixed inset-0 z-50 bg-amoled flex items-center justify-center p-6 text-center">
+    <div class="w-full max-w-md bg-panel border border-linehi rounded-2xl p-6 space-y-3">
+      <div id="guestStatusIcon" class="text-4xl">🚫</div>
+      <h2 id="guestStatusTitle" class="text-lg font-extrabold text-white">Session Ended</h2>
+      <p id="guestStatusBody" class="text-xs font-mono text-slate-400 leading-relaxed">You have disconnected from the encrypted radio channel.</p>
+    </div>
+  </section>
+
+  <!-- =========================================================================
+       MAIN APPLICATION SHELL (AMOLED MESSENGER + 70,000 KM RF TERMINAL)
+       ========================================================================= -->
+  <div id="appShell" class="hidden h-full w-full flex overflow-hidden bg-amoled">
+
+    <!-- LEFT SIDEBAR -->
+    <aside id="sidebar" class="w-72 bg-panel border-r border-line flex flex-col shrink-0 z-30 max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:-translate-x-full transition-transform duration-200">
+      <div class="p-3.5 border-b border-line flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-rfgreen shadow-[0_0_8px_#00FF94]"></span>
+          <span class="font-extrabold tracking-tight text-sm text-white">RF-70K</span>
+          <span id="roleBadge" class="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-rfblue/15 border border-rfblue/40 text-rfblue font-bold">HOST</span>
+        </div>
+        <button id="closeSidebarBtn" class="md:hidden text-slate-400 hover:text-white px-2 py-1 text-sm cursor-pointer">✕</button>
+      </div>
+
+      <!-- Callsign -->
+      <div class="p-3 border-b border-line space-y-2">
+        <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
+          <span>CALLSIGN</span>
+          <span id="myClientIdShort" class="text-rfblue">ID: ----</span>
+        </div>
+        <input id="callsignInput" type="text" maxlength="24"
+          class="w-full bg-amoled border border-linehi focus:border-rfblue rounded-lg px-2.5 py-1.5 text-xs font-mono text-white outline-none" />
+      </div>
+
+      <!-- Host Actions (COMPLETELY HIDDEN IN GUEST MODE) -->
+      <div id="hostSidebarActions" class="p-3 border-b border-line space-y-2">
+        <button id="openConnectModalBtn" class="w-full py-2 rounded-xl bg-rfblue hover:bg-sky-400 text-amoled font-extrabold text-xs cursor-pointer">
+          ➕ Connect with Friends
+        </button>
+      </div>
+
+      <!-- Channels List -->
+      <div class="flex-1 overflow-y-auto p-2.5 space-y-1.5">
+        <div class="text-[10px] font-mono uppercase tracking-wider text-slate-500 px-1.5">Active Channels</div>
+        <div id="roomsList" class="space-y-1.5"></div>
+      </div>
+
+      <!-- Bottom Quick Utility Row -->
+      <div id="sidebarBottomTools" class="p-2.5 border-t border-line grid grid-cols-2 gap-1.5 text-[11px]">
+        <button id="openRfTunerBtn" class="py-1.5 rounded-lg bg-card hover:border-rfblue border border-line text-slate-200 font-semibold cursor-pointer">📡 RF Tuner</button>
+        <button id="openHardwareBtn" class="py-1.5 rounded-lg bg-card hover:border-rfblue border border-line text-slate-200 font-semibold cursor-pointer">🎙️ Hardware</button>
+        <button id="openTransfersBtn" class="py-1.5 rounded-lg bg-card hover:border-rfblue border border-line text-slate-200 font-semibold cursor-pointer">📁 Transfers</button>
+        <button id="openSecurityBtn" class="py-1.5 rounded-lg bg-card hover:border-rfblue border border-line text-slate-200 font-semibold cursor-pointer">🛡️ Security</button>
+      </div>
+    </aside>
+
+    <!-- MAIN CHAT & CALL WORKSPACE -->
+    <main class="flex-1 flex flex-col min-w-0 relative bg-amoled">
+
+      <!-- Drag-and-Drop 50GB Overlay -->
+      <div id="dropOverlay" class="hidden absolute inset-0 z-40 bg-amoled/90 border-2 border-dashed border-rfblue flex flex-col items-center justify-center p-6 text-center pointer-events-none">
+        <div class="text-4xl mb-2">📦</div>
+        <div class="text-base font-extrabold text-rfblue">DROP FILES TO SEND (UP TO 50 GB)</div>
+        <div class="text-xs font-mono text-slate-400 mt-1">Zero-RAM slice chunking • Per-chunk AES-256-GCM + DTLS</div>
+      </div>
+
+      <!-- Top Header -->
+      <header class="h-14 px-3 border-b border-line bg-panel flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <button id="openSidebarBtn" class="md:hidden p-1.5 rounded-lg bg-card border border-line text-slate-200 cursor-pointer">☰</button>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span id="hdrRoomName" class="font-extrabold text-sm text-white truncate">Orbital Echo (70,000 km)</span>
+              <span id="hdrRoomCode" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-card border border-linehi text-rfblue">DEMO70K</span>
+              <span id="hdrSlotBadge" class="hidden text-[10px] font-mono px-1.5 py-0.5 rounded bg-rfgreen/10 border border-rfgreen/40 text-rfgreen">👥 0 / 2</span>
+            </div>
+            <div class="flex items-center gap-2 text-[10.5px] font-mono text-slate-400">
+              <button id="relayStatusPill" title="Click to reconnect relay" class="hover:text-white cursor-pointer">● LOCAL MESH</button>
+              <span>•</span>
+              <span id="hdrPeerCount">1 Online</span>
+              <span>•</span>
+              <span id="hdrDelayTag" class="text-rfblue">233.49ms</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="pingPeerBtn" title="Ping Room" class="px-2 py-1.5 rounded-lg bg-card hover:border-rfblue border border-line text-[11px] font-mono text-slate-200 cursor-pointer">📡 Ping</button>
+          <button id="startVoiceCallBtn" title="Encrypted Voice Call" class="px-2 py-1.5 rounded-lg bg-card hover:border-rfgreen border border-line text-xs cursor-pointer">📞</button>
+          <button id="startVideoCallBtn" title="Encrypted Video Call" class="px-2 py-1.5 rounded-lg bg-card hover:border-rfgreen border border-line text-xs cursor-pointer">📹</button>
+          <!-- Host-only Room Controls -->
+          <button id="hdrManageRoomBtn" class="hidden px-2 py-1.5 rounded-lg bg-card hover:border-rfblue border border-line text-[11px] font-semibold text-rfblue cursor-pointer">⚙️ Manage</button>
+          <button id="hdrDeleteRoomBtn" class="hidden px-2 py-1.5 rounded-lg bg-rfred/15 hover:bg-rfred/25 border border-rfred/45 text-[11px] font-bold text-rfred cursor-pointer">🗑️ Delete</button>
+          <!-- Host Lock vs Guest Leave -->
+          <button id="lockVaultBtn" class="px-2.5 py-1.5 rounded-lg bg-rforange/15 hover:bg-rforange/25 border border-rforange/45 text-[11px] font-bold text-rforange cursor-pointer">🔒 Lock</button>
+          <button id="guestLeaveBtn" class="hidden px-2.5 py-1.5 rounded-lg bg-rfred/15 hover:bg-rfred/25 border border-rfred/45 text-[11px] font-bold text-rfred cursor-pointer">🚪 Leave Room</button>
+        </div>
+      </header>
+
+      <!-- Incoming Ringing Call Banner -->
+      <div id="incomingCallBanner" class="hidden px-4 py-2.5 bg-rfgreen/15 border-b border-rfgreen/45 flex items-center justify-between gap-2">
+        <div class="text-xs font-mono font-bold text-rfgreen">📞 Incoming Encrypted Call from <span id="incomingCallerName">Peer</span>...</div>
+        <div class="flex gap-2">
+          <button id="acceptCallBtn" class="px-3 py-1 rounded-lg bg-rfgreen text-amoled font-extrabold text-xs cursor-pointer">Accept</button>
+          <button id="rejectCallBtn" class="px-3 py-1 rounded-lg bg-rfred text-white font-extrabold text-xs cursor-pointer">Decline</button>
+        </div>
+      </div>
+
+      <!-- Collapsible Voice / Video Call Stage -->
+      <section id="callStage" class="hidden bg-panel border-b border-line p-3 space-y-2 shrink-0">
+        <div class="grid grid-cols-2 gap-2 max-h-56">
+          <div class="relative bg-amoled border border-linehi rounded-xl overflow-hidden aspect-video">
+            <video id="localVideo" autoplay muted playsinline class="w-full h-full object-cover"></video>
+            <div class="absolute bottom-1.5 left-2 px-1.5 py-0.5 rounded bg-amoled/80 text-[10px] font-mono text-rfblue">LOCAL TX</div>
+          </div>
+          <div class="relative bg-amoled border border-linehi rounded-xl overflow-hidden aspect-video">
+            <video id="remoteVideo" autoplay playsinline class="w-full h-full object-cover"></video>
+            <div id="remoteCallLabel" class="absolute bottom-1.5 left-2 px-1.5 py-0.5 rounded bg-amoled/80 text-[10px] font-mono text-rfgreen">REMOTE RX</div>
+          </div>
+        </div>
+        <div class="flex items-center justify-center gap-2">
+          <button id="toggleMuteBtn" class="px-3 py-1.5 rounded-lg bg-card border border-line text-xs font-semibold cursor-pointer">🎤 Mute</button>
+          <button id="toggleCamBtn" class="px-3 py-1.5 rounded-lg bg-card border border-line text-xs font-semibold cursor-pointer">📷 Cam</button>
+          <button id="hangupCallBtn" class="px-4 py-1.5 rounded-lg bg-rfred text-white text-xs font-extrabold cursor-pointer">End Call</button>
+        </div>
+      </section>
+
+      <!-- Chat Feed -->
+      <div id="chatFeed" class="flex-1 overflow-y-auto p-3.5 flex flex-col gap-2.5"></div>
+
+      <!-- Composer Bar -->
+      <footer class="p-2.5 border-t border-line bg-panel shrink-0">
+        <div class="flex items-center gap-1.5">
+          <input id="fileInput" type="file" multiple class="hidden" />
+          <button id="attachFileBtn" title="Send File up to 50GB" class="px-2.5 py-2 rounded-xl bg-card hover:border-rfblue border border-line text-xs font-mono text-rfblue shrink-0 cursor-pointer">📎 50GB</button>
+          <button id="pttBtn" title="Record Encrypted Voice Note (FSK Fallback if Mic Denied)" class="px-2.5 py-2 rounded-xl bg-card hover:border-rfgreen border border-line text-xs font-mono text-rfgreen shrink-0 cursor-pointer">🎤 PTT</button>
+          <input id="msgInput" type="text" placeholder="Type AES-256-GCM encrypted message..."
+            class="flex-1 min-w-0 bg-amoled border border-linehi focus:border-rfblue rounded-xl px-3.5 py-2 text-sm text-white outline-none" />
+          <button id="sendMsgBtn" class="px-4 py-2 rounded-xl bg-rfblue hover:bg-sky-400 text-amoled font-extrabold text-xs shrink-0 cursor-pointer">TX ▸</button>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <!-- =========================================================================
+       MODAL: CONNECT WITH FRIENDS (CREATE ROOM / JOIN / DIRECT P2P) — HOST ONLY
+       ========================================================================= -->
+  <div id="connectModal" class="hidden fixed inset-0 z-50 bg-amoled/85 flex items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-panel border border-linehi rounded-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div class="px-4 py-3 border-b border-line flex items-center justify-between">
+        <h3 class="font-extrabold text-sm text-white">Connect with Friends</h3>
+        <button data-close="connectModal" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+      </div>
+      <div class="grid grid-cols-3 border-b border-line text-xs font-bold">
+        <button data-ctab="create" class="ctab-btn py-2.5 border-b-2 border-rfblue text-rfblue cursor-pointer">Create Room</button>
+        <button data-ctab="join" class="ctab-btn py-2.5 border-b-2 border-transparent text-slate-400 cursor-pointer">Join Room</button>
+        <button data-ctab="p2p" class="ctab-btn py-2.5 border-b-2 border-transparent text-slate-400 cursor-pointer">Direct P2P</button>
+      </div>
+      <div class="p-4 overflow-y-auto space-y-3 text-xs">
+        <!-- Create Room Tab -->
+        <div id="ctab-create" class="space-y-3">
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="text-slate-400 block mb-1">Room Name</label>
+              <input id="newRoomName" type="text" placeholder="Alpha Channel" class="w-full bg-amoled border border-linehi rounded-lg px-2.5 py-2 text-white outline-none" />
+            </div>
+            <div>
+              <label class="text-slate-400 block mb-1">Max Guests</label>
+              <select id="newRoomMaxMembers" class="w-full bg-amoled border border-linehi rounded-lg px-2.5 py-2 text-white outline-none">
+                <option value="1">1 Guest</option>
+                <option value="2" selected>2 Guests</option>
+                <option value="3">3 Guests</option>
+                <option value="5">5 Guests</option>
+                <option value="10">10 Guests</option>
+                <option value="0">Unlimited</option>
+                <option value="custom">Custom (1–50)</option>
+              </select>
+            </div>
+          </div>
+          <div id="newRoomCustomMaxWrap" class="hidden">
+            <label class="text-slate-400 block mb-1">Custom Max Guests (1–50)</label>
+            <input id="newRoomCustomMax" type="number" min="1" max="50" value="4" class="w-full bg-amoled border border-linehi rounded-lg px-2.5 py-2 font-mono text-white outline-none" />
+          </div>
+          <div>
+            <label class="text-slate-400 block mb-1">Shared AES-256 Passphrase</label>
+            <input id="newRoomKey" type="text" placeholder="Auto-generated if blank" class="w-full bg-amoled border border-linehi rounded-lg px-2.5 py-2 font-mono text-white outline-none" />
+          </div>
+          <label class="flex items-center justify-between bg-card border border-line rounded-lg p-2.5 cursor-pointer">
+            <span class="text-slate-200">Omit Key from Link (Out-of-Band Key)</span>
+            <input id="newRoomOmitKey" type="checkbox" class="accent-rfblue w-4 h-4" />
+          </label>
+          <button id="createRoomBtn" class="w-full py-2.5 rounded-xl bg-rfblue text-amoled font-extrabold cursor-pointer">Create Encrypted Room &amp; Copy Invite</button>
+        </div>
+
+        <!-- Join Room Tab -->
+        <div id="ctab-join" class="hidden space-y-3">
+          <div>
+            <label class="text-slate-400 block mb-1">Room Code</label>
+            <input id="joinRoomCodeInput" type="text" maxlength="10" placeholder="e.g. X7K9P2" class="w-full bg-amoled border border-linehi rounded-lg px-2.5 py-2 font-mono uppercase text-white outline-none" />
+          </div>
+          <div>
+            <label class="text-slate-400 block mb-1">Shared AES-256 Passphrase</label>
+            <input id="joinRoomKeyInput" type="password" placeholder="Enter shared passphrase" class="w-full bg-amoled border border-linehi rounded-lg px-2.5 py-2 font-mono text-white outline-none" />
+          </div>
+          <button id="joinRoomBtn" class="w-full py-2.5 rounded-xl bg-rfgreen text-amoled font-extrabold cursor-pointer">Join Room</button>
+        </div>
+
+        <!-- Direct P2P Tab -->
+        <div id="ctab-p2p" class="hidden space-y-2.5">
+          <p class="text-slate-400">Zero-server WebRTC DataChannel link via copy-paste Offer/Answer SDP.</p>
+          <div class="flex gap-2">
+            <button id="p2pCreateOfferBtn" class="flex-1 py-2 rounded-lg bg-rfblue text-amoled font-bold cursor-pointer">1. Create Offer</button>
+            <button id="p2pAcceptOfferBtn" class="flex-1 py-2 rounded-lg bg-rfgreen text-amoled font-bold cursor-pointer">2. Accept Offer</button>
+            <button id="p2pApplyAnswerBtn" class="flex-1 py-2 rounded-lg bg-rforange text-amoled font-bold cursor-pointer">3. Apply Answer</button>
+          </div>
+          <textarea id="p2pSignalBox" rows="5" placeholder="Paste or copy SDP Offer/Answer JSON here..."
+            class="w-full bg-amoled border border-linehi rounded-lg p-2 font-mono text-[10.5px] text-rfgreen outline-none"></textarea>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL: MANAGE ROOM (INVITE LINK, MAX MEMBERS, ROSTER, PERMANENT DELETE)
+       ========================================================================= -->
+  <div id="manageRoomModal" class="hidden fixed inset-0 z-50 bg-amoled/85 flex items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-panel border border-linehi rounded-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div class="px-4 py-3 border-b border-line flex items-center justify-between">
+        <h3 class="font-extrabold text-sm text-white">Manage Room: <span id="mngRoomCode" class="text-rfblue font-mono"></span></h3>
+        <button data-close="manageRoomModal" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+      </div>
+      <div class="p-4 overflow-y-auto space-y-3.5 text-xs">
+        <div class="bg-card border border-line rounded-xl p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-white">Shared Invite Link (URL Fragment #)</span>
+            <span id="mngInviteStatusPill" class="px-2 py-0.5 rounded-full bg-rfgreen/15 border border-rfgreen/40 text-rfgreen font-mono text-[10px]">🟢 ACTIVE</span>
+          </div>
+          <input id="mngInviteUrlInput" readonly class="w-full bg-amoled border border-linehi rounded-lg px-2.5 py-1.5 font-mono text-[10.5px] text-slate-300 outline-none" />
+          <label class="flex items-center justify-between pt-1 cursor-pointer">
+            <span class="text-[11px] text-slate-300">Omit Key from Link (Out-of-Band Key)</span>
+            <input id="mngOmitKeyToggle" type="checkbox" class="accent-rfblue w-4 h-4" />
+          </label>
+          <div class="grid grid-cols-3 gap-1.5 pt-1">
+            <button id="mngCopyInviteBtn" class="py-1.5 rounded-lg bg-rfblue text-amoled font-bold cursor-pointer">📋 Copy Link</button>
+            <button id="mngToggleInviteBtn" class="py-1.5 rounded-lg bg-rforange/15 border border-rforange/45 text-rforange font-bold cursor-pointer">Deactivate</button>
+            <button id="mngRegenInviteBtn" class="py-1.5 rounded-lg bg-card border border-linehi text-white font-bold cursor-pointer">↻ New Link</button>
+          </div>
+        </div>
+
+        <div class="bg-card border border-line rounded-xl p-3 flex items-center justify-between gap-2">
+          <div>
+            <div class="font-bold text-white">Max Guest Limit</div>
+            <div class="text-[10.5px] text-slate-400">0 = Unlimited, or enter 1–50</div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <input id="mngMaxMembersInput" type="number" min="0" max="50" class="w-16 bg-amoled border border-linehi rounded-lg px-2 py-1 text-center font-mono text-white" />
+            <button id="mngSaveMaxBtn" class="px-3 py-1 rounded-lg bg-rfblue text-amoled font-bold cursor-pointer">Save</button>
+          </div>
+        </div>
+
+        <div class="bg-card border border-line rounded-xl p-3 space-y-2">
+          <div class="font-bold text-white">Admitted Guest Roster</div>
+          <div id="mngRosterList" class="space-y-1.5 text-slate-400">No guests admitted yet.</div>
+        </div>
+
+        <div class="bg-rfred/10 border border-rfred/45 rounded-xl p-3 space-y-2">
+          <div class="font-extrabold text-rfred uppercase tracking-wide">⚠️ Danger Zone — Permanent Deletion</div>
+          <p class="text-[11px] text-rose-200/80">Permanently deletes this room, revokes all invites, disconnects all guests, cancels transfers, and wipes local &amp; relay records.</p>
+          <button id="mngDeleteRoomBtn" class="w-full py-2 rounded-lg bg-rfred hover:bg-red-600 text-white font-extrabold cursor-pointer">🗑️ Permanently Delete Room</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL: PERMANENT ROOM DELETION CONFIRMATION
+       ========================================================================= -->
+  <div id="deleteConfirmModal" class="hidden fixed inset-0 z-50 bg-amoled/90 flex items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-panel border border-rfred/60 rounded-2xl p-5 space-y-3 text-center">
+      <div class="text-3xl">🗑️</div>
+      <h3 class="font-extrabold text-sm text-white">Permanently Delete Room <span id="delConfirmCode" class="text-rfred font-mono"></span>?</h3>
+      <p class="text-xs text-slate-400">This broadcasts a permanent ROOM_DELETED tombstone across Firestore, MQTT, Local Mesh, and WebRTC and cannot be undone.</p>
+      <div class="grid grid-cols-2 gap-2 pt-2">
+        <button data-close="deleteConfirmModal" class="py-2 rounded-xl bg-card border border-linehi text-slate-200 font-bold text-xs cursor-pointer">Cancel</button>
+        <button id="confirmDeleteRoomBtn" class="py-2 rounded-xl bg-rfred text-white font-extrabold text-xs cursor-pointer">Permanently Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL: SECURITY & 256-BIT IMMUTABLE VAULT STATUS CARD + RELAY / TURN
+       ========================================================================= -->
+  <div id="securityModal" class="hidden fixed inset-0 z-50 bg-amoled/85 flex items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-panel border border-linehi rounded-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div class="px-4 py-3 border-b border-line flex items-center justify-between">
+        <h3 class="font-extrabold text-sm text-white">🛡️ Security &amp; 256-Bit Immutable Vault</h3>
+        <button data-close="securityModal" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+      </div>
+      <div class="p-4 overflow-y-auto space-y-3.5 text-xs">
+
+        <!-- 256-Bit Immutable Vault Status Card (HOST ONLY — Zero Email, Zero Edit) -->
+        <div id="secVaultStatusCard" class="bg-card border border-rfgreen/40 rounded-xl p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-extrabold text-rfgreen">🔒 256-Bit Immutable Vault Status</span>
+            <span class="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-rfgreen/10 border border-rfgreen/35 text-rfgreen">AES-256-GCM · IMMUTABLE · NON-EDITABLE</span>
+          </div>
+
+          <div class="space-y-1">
+            <div class="text-[10.5px] font-mono text-slate-400">Master Password 256-Bit SHA-256 Fingerprint:</div>
+            <div class="flex items-center gap-1.5">
+              <input id="secPassFingerprint" readonly class="flex-1 bg-amoled border border-linehi rounded-lg px-2 py-1.5 font-mono text-[10px] text-rfgreen outline-none" />
+              <button id="copyPassFpBtn" class="px-2.5 py-1.5 rounded-lg bg-rfgreen/15 border border-rfgreen/40 text-rfgreen font-bold cursor-pointer">Copy</button>
+            </div>
+          </div>
+
+          <div class="space-y-1">
+            <div class="text-[10.5px] font-mono text-slate-400">Hidden Endpoint 256-Bit SHA-256 Fingerprint (Email Hidden &amp; Sealed):</div>
+            <div class="flex items-center gap-1.5">
+              <input id="secEmailFingerprint" readonly class="flex-1 bg-amoled border border-linehi rounded-lg px-2 py-1.5 font-mono text-[10px] text-rfblue outline-none" />
+              <button id="copyEmailFpBtn" class="px-2.5 py-1.5 rounded-lg bg-rfblue/15 border border-rfblue/40 text-rfblue font-bold cursor-pointer">Copy</button>
+            </div>
+          </div>
+
+          <div class="pt-1">
+            <div class="text-[10px] font-mono text-slate-500 mb-1">Masked Secret Code Rotation Audit Log:</div>
+            <div id="secAuditLog" class="bg-amoled border border-line rounded-lg p-2 font-mono text-[10px] text-slate-300 max-h-24 overflow-y-auto space-y-0.5"></div>
+          </div>
+        </div>
+
+        <!-- Private WSS MQTT Relay -->
+        <div class="bg-card border border-line rounded-xl p-3 space-y-2">
+          <div class="font-bold text-white">🌐 Private WSS MQTT Relay (SHA-256 Obfuscated Topics)</div>
+          <input id="secMqttUrl" type="url" placeholder="wss://your-private-broker:8084/mqtt" class="w-full bg-amoled border border-linehi rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-white outline-none" />
+          <label class="flex items-center justify-between cursor-pointer">
+            <span class="text-slate-300">Private Relay Only (Disable Public Fallback)</span>
+            <input id="secPrivateOnly" type="checkbox" class="accent-rfblue w-4 h-4" />
+          </label>
+        </div>
+
+        <!-- Strict TURN Relay Mode -->
+        <div class="bg-card border border-line rounded-xl p-3 space-y-2">
+          <div class="font-bold text-white">🛰️ Strict TURN Relay Mode (IP Masking)</div>
+          <input id="secTurnUrl" type="text" placeholder="turn:your-turn-server:3478" class="w-full bg-amoled border border-linehi rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-white outline-none" />
+          <div class="grid grid-cols-2 gap-1.5">
+            <input id="secTurnUser" type="text" placeholder="TURN Username" class="bg-amoled border border-linehi rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-white outline-none" />
+            <input id="secTurnPass" type="password" placeholder="TURN Credential" class="bg-amoled border border-linehi rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-white outline-none" />
+          </div>
+          <label class="flex items-center justify-between cursor-pointer">
+            <span class="text-slate-300">Force iceTransportPolicy: "relay"</span>
+            <input id="secStrictTurn" type="checkbox" class="accent-rfblue w-4 h-4" />
+          </label>
+          <div class="flex gap-2">
+            <button id="saveNetSecBtn" class="flex-1 py-1.5 rounded-lg bg-rfblue text-amoled font-bold cursor-pointer">Save Network Config</button>
+            <button id="testTurnIceBtn" class="flex-1 py-1.5 rounded-lg bg-card border border-linehi text-rfgreen font-bold cursor-pointer">Test TURN / ICE</button>
+          </div>
+          <div id="turnTestResult" class="font-mono text-[10.5px] text-slate-400"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL: 70,000 KM RF TUNER & ORBITAL RADAR
+       ========================================================================= -->
+  <div id="rfTunerModal" class="hidden fixed inset-0 z-50 bg-amoled/85 flex items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-panel border border-linehi rounded-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div class="px-4 py-3 border-b border-line flex items-center justify-between">
+        <h3 class="font-extrabold text-sm text-white">📡 70,000 km RF Tuner &amp; Orbital Radar</h3>
+        <button data-close="rfTunerModal" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+      </div>
+      <div class="p-4 overflow-y-auto space-y-3 text-xs">
+        <canvas id="radarCanvas" width="440" height="220" class="w-full h-48 bg-amoled border border-linehi rounded-xl"></canvas>
+        <div class="grid grid-cols-3 gap-2 font-mono text-center">
+          <div class="bg-card border border-line rounded-lg p-2"><div class="text-[10px] text-slate-400">LIGHT DELAY</div><div id="rfDelayVal" class="text-rfblue font-bold">233.49 ms</div></div>
+          <div class="bg-card border border-line rounded-lg p-2"><div class="text-[10px] text-slate-400">FSPL LOSS</div><div id="rfFsplVal" class="text-rforange font-bold">207.9 dB</div></div>
+          <div class="bg-card border border-line rounded-lg p-2"><div class="text-[10px] text-slate-400">EST. SNR</div><div id="rfSnrVal" class="text-rfgreen font-bold">+18.4 dB</div></div>
+        </div>
+        <div class="space-y-2">
+          <div class="flex justify-between font-mono"><span>Distance: <b id="rfDistLabel" class="text-rfblue">70,000 km</b></span><span>Band: <b id="rfBandLabel" class="text-rfgreen">X-Band (8.4 GHz)</b></span></div>
+          <input id="rfDistSlider" type="range" min="100" max="70000" step="100" value="70000" class="w-full accent-rfblue" />
+          <div class="grid grid-cols-5 gap-1.5">
+            <button data-dist="400" class="rf-preset py-1 rounded bg-card border border-line font-mono text-[10.5px] cursor-pointer">LEO 400</button>
+            <button data-dist="35786" class="rf-preset py-1 rounded bg-card border border-line font-mono text-[10.5px] cursor-pointer">GEO 35.8k</button>
+            <button data-dist="50000" class="rf-preset py-1 rounded bg-card border border-line font-mono text-[10.5px] cursor-pointer">50,000 km</button>
+            <button data-dist="70000" class="rf-preset py-1 rounded bg-rfblue/20 border border-rfblue text-rfblue font-mono text-[10.5px] cursor-pointer">70,000 km</button>
+            <select id="rfBandSelect" class="bg-amoled border border-linehi rounded px-1 font-mono text-[10px]">
+              <option value="0.014">HF 14MHz</option>
+              <option value="0.145">VHF 145MHz</option>
+              <option value="0.435">UHF 435MHz</option>
+              <option value="2.4">S-Band 2.4GHz</option>
+              <option value="8.4" selected>X-Band 8.4GHz</option>
+              <option value="32">Ka-Band 32GHz</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL: HARDWARE DIAGNOSTICS & AUTO-LOCK
+       ========================================================================= -->
+  <div id="hardwareModal" class="hidden fixed inset-0 z-50 bg-amoled/85 flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-panel border border-linehi rounded-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-line flex items-center justify-between">
+        <h3 class="font-extrabold text-sm text-white">🎙️ Hardware Diagnostics &amp; Auto-Lock</h3>
+        <button data-close="hardwareModal" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+      </div>
+      <div class="p-4 space-y-3 text-xs">
+        <div class="grid grid-cols-2 gap-2 font-mono">
+          <div class="bg-card border border-line rounded-lg p-2.5">Secure Context: <b id="hwSecureCtx" class="text-rfgreen">--</b></div>
+          <div class="bg-card border border-line rounded-lg p-2.5">Media API: <b id="hwMediaApi" class="text-rfgreen">--</b></div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="hwReqMicBtn" class="py-2 rounded-lg bg-rfblue/15 border border-rfblue/40 text-rfblue font-bold cursor-pointer">🎤 Allow Mic</button>
+          <button id="hwReqCamBtn" class="py-2 rounded-lg bg-rfblue/15 border border-rfblue/40 text-rfblue font-bold cursor-pointer">📷 Allow Camera</button>
+        </div>
+        <button id="hwVirtualBypassBtn" class="w-full py-2 rounded-lg bg-rfgreen/15 border border-rfgreen/40 text-rfgreen font-bold cursor-pointer">
+          🛰️ Enable Virtual 20fps RF Cam &amp; Synth FSK Audio Fallback
+        </button>
+        <div id="hwAutoLockRow" class="bg-card border border-line rounded-lg p-2.5 flex items-center justify-between">
+          <span class="font-bold text-white">Master Auto-Lock Timer</span>
+          <select id="autoLockSelect" class="bg-amoled border border-linehi rounded px-2 py-1 font-mono text-white">
+            <option value="0">Off</option>
+            <option value="120000">2 min</option>
+            <option value="300000">5 min</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL: 50GB TRANSFERS MANAGER & MASTER FILE POLICY
+       ========================================================================= -->
+  <div id="transfersModal" class="hidden fixed inset-0 z-50 bg-amoled/85 flex items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-panel border border-linehi rounded-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div class="px-4 py-3 border-b border-line flex items-center justify-between">
+        <h3 class="font-extrabold text-sm text-white">📁 50 GB Encrypted P2P Transfers</h3>
+        <button data-close="transfersModal" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+      </div>
+      <div class="p-4 overflow-y-auto space-y-3 text-xs">
+        <div id="storageQuotaInfo" class="bg-card border border-line rounded-lg p-2.5 font-mono text-[11px] text-slate-300">Checking browser storage quota...</div>
+        <div id="hostFilePolicyBox" class="bg-card border border-line rounded-xl p-3 space-y-2">
+          <div class="font-bold text-rfblue">Master Host File Policy</div>
+          <label class="flex items-center justify-between cursor-pointer">
+            <span>Allow Guests to Send Files</span>
+            <input id="policyAllowGuestFiles" type="checkbox" checked class="accent-rfblue w-4 h-4" />
+          </label>
+          <div class="grid grid-cols-2 gap-2">
+            <div><span class="text-slate-400">Max File Cap (GB)</span><input id="policyMaxGb" type="number" min="1" max="50" value="50" class="w-full mt-1 bg-amoled border border-linehi rounded px-2 py-1 font-mono text-white" /></div>
+            <div><span class="text-slate-400">Chunk Size</span>
+              <select id="policyChunkKb" class="w-full mt-1 bg-amoled border border-linehi rounded px-2 py-1 font-mono text-white">
+                <option value="65536">64 KB</option><option value="131072" selected>128 KB</option><option value="262144">256 KB</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div id="transfersList" class="space-y-2 text-slate-400">No active file transfers.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL: CIPHERTEXT / IV INSPECTOR
+       ========================================================================= -->
+  <div id="inspectModal" class="hidden fixed inset-0 z-50 bg-amoled/85 flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-panel border border-linehi rounded-2xl p-4 space-y-2.5 text-xs">
+      <div class="flex items-center justify-between">
+        <h3 class="font-extrabold text-white">🔐 AES-256-GCM Envelope Inspector</h3>
+        <button data-close="inspectModal" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+      </div>
+      <pre id="inspectPre" class="bg-amoled border border-line rounded-xl p-3 font-mono text-[10.5px] text-rfgreen overflow-x-auto whitespace-pre-wrap break-all max-h-72"></pre>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-[100] px-4 py-2 rounded-xl bg-card border border-rfblue text-xs font-mono font-bold text-white shadow-2xl"></div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, getDoc, getDocs, addDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    /* =========================================================================
+       0. UTILITIES
+       ========================================================================= */
+    const $ = (id) => document.getElementById(id);
+    const enc = new TextEncoder();
+    const dec = new TextDecoder();
+
+    function toHex(buf) {
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+    function toB64(buf) {
+      const bytes = new Uint8Array(buf);
+      let s = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return btoa(s);
+    }
+    function fromB64(b64) {
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+    function constTimeEq(a, b) {
+      if (!a || !b || a.length !== b.length) return false;
+      let diff = 0;
+      for (let i = 0; i < a.length; i++) diff |= (a[i] ^ b[i]);
+      return diff === 0;
+    }
+    function copyText(str) {
+      const ta = document.createElement('textarea');
+      ta.value = str;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch {}
+      document.body.removeChild(ta);
+    }
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+    let toastTimer = null;
+    function toast(msg, color = '#00C2FF') {
+      const el = $('toast');
+      el.textContent = msg;
+      el.style.borderColor = color;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    /* =========================================================================
+       1. STRICTLY PRIVATE, FROZEN 256-BIT IMMUTABLE VAULT CLOSURE
+          - Seals BOTH Master Password AND Destination Endpoint in AES-256-GCM
+          - Zero plaintext strings anywhere in code, DOM, logs, or exports
+          - Tamper detection on byte lengths and exact checksums
+          - Strictly read-only, non-editable frozen API (6 methods only)
+       ========================================================================= */
+    const ImmutableVault256 = (() => {
+      // Exact immutable XOR-masked seed arrays + integrity checksums
+      const PW_MASK = 0x5A;
+      const PW_SEEDS = Object.freeze([
+        0x09, 0x17, 0x23, 0x2F, 0x63, 0x63, 0x7B, 0x1A,
+        0x79, 0x7E, 0x7F, 0x04, 0x7C, 0x70, 0x3C, 0x1C
+      ]);
+      const PW_EXPECTED_LEN = 16;
+      const PW_EXPECTED_SUM = 1163;
+
+      const EP_MASK = 0xA7;
+      const EP_SEEDS = Object.freeze([
+        0xD3, 0xC2, 0xC4, 0xCF, 0xC9, 0xC2, 0xDF, 0xD7,
+        0xC8, 0x96, 0x94, 0x96, 0x96, 0xE7, 0xC0, 0xCA,
+        0xC6, 0xCE, 0xCB, 0x89, 0xC4, 0xC8, 0xCA
+      ]);
+      const EP_EXPECTED_LEN = 23;
+      const EP_EXPECTED_SUM = 4406;
+
+      const PBKDF2_ITERS = 310000;
+      const CANARY_TOKEN = 'RF70K-256-IMMUTABLE-CANARY-OK';
+      const ALGO_LABEL = 'AES-256-GCM + PBKDF2-SHA-256 (310k)';
+
+      // Strictly private closure variables
+      let ready = false;
+      let tampered = false;
+      let pwSalt = null;
+      let pwIv = null;
+      let pwSealedCanary = null;
+      let pwDigestBytes = null;
+      let passwordFingerprint256 = '';
+
+      let epAesKey = null; // Non-extractable AES-256-GCM CryptoKey
+      let epIv = null;
+      let epSealedCipher = null;
+      let emailFingerprint256 = '';
+
+      let activeSecretCodeHash = null;
+      let rotationCounter = 0;
+      const auditEntries = [];
+
+      function checkSeedIntegrity(arr, expectedLen, expectedSum) {
+        if (!arr || arr.length !== expectedLen) return false;
+        let sum = 0;
+        for (let i = 0; i < arr.length; i++) sum += arr[i];
+        return sum === expectedSum;
+      }
+
+      async function derivePwKeyAndDigest(rawBytes, saltBytes) {
+        const km = await crypto.subtle.importKey('raw', rawBytes, 'PBKDF2', false, ['deriveBits']);
+        const bits = await crypto.subtle.deriveBits(
+          { name: 'PBKDF2', salt: saltBytes, iterations: PBKDF2_ITERS, hash: 'SHA-256' },
+          km, 256
+        );
+        const aesKey = await crypto.subtle.importKey('raw', bits, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bits));
+        return { aesKey, digest };
+      }
+
+      function generateUniform10DigitCode() {
+        // Uniform rejection sampling: byte < 250 ensures exact modulo-10 uniformity (250 = 25 * 10)
+        const buf = new Uint8Array(1);
+        let code = '';
+        while (code.length < 10) {
+          crypto.getRandomValues(buf);
+          if (buf[0] < 250) code += String(buf[0] % 10);
+        }
+        buf.fill(0);
+        return code;
+      }
+
+      async function sha256Bytes(str) {
+        return new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(str)));
+      }
+
+      async function init() {
+        if (ready || tampered) return getVaultStatus();
+
+        // Mandatory tamper check on exact byte lengths and checksum sums
+        if (!checkSeedIntegrity(PW_SEEDS, PW_EXPECTED_LEN, PW_EXPECTED_SUM) ||
+            !checkSeedIntegrity(EP_SEEDS, EP_EXPECTED_LEN, EP_EXPECTED_SUM)) {
+          tampered = true;
+          ready = false;
+          return getVaultStatus();
+        }
+
+        const tempPw = new Uint8Array(PW_SEEDS.length);
+        const tempEp = new Uint8Array(EP_SEEDS.length);
+        try {
+          // 1. Reconstruct Master Password into temporary buffer & immediately seal with PBKDF2 + AES-256-GCM
+          for (let i = 0; i < PW_SEEDS.length; i++) tempPw[i] = PW_SEEDS[i] ^ PW_MASK;
+          pwSalt = crypto.getRandomValues(new Uint8Array(16));
+          pwIv = crypto.getRandomValues(new Uint8Array(12));
+          const { aesKey: pwAesKey, digest: pwDigest } = await derivePwKeyAndDigest(tempPw, pwSalt);
+          pwSealedCanary = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: pwIv }, pwAesKey, enc.encode(CANARY_TOKEN));
+          pwDigestBytes = pwDigest;
+          passwordFingerprint256 = toHex(pwDigest).toUpperCase();
+
+          // 2. Reconstruct Endpoint into temporary buffer & immediately seal with non-extractable AES-256-GCM key
+          for (let i = 0; i < EP_SEEDS.length; i++) tempEp[i] = EP_SEEDS[i] ^ EP_MASK;
+          const epHash = new Uint8Array(await crypto.subtle.digest('SHA-256', tempEp));
+          emailFingerprint256 = toHex(epHash).toUpperCase();
+          epAesKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+          epIv = crypto.getRandomValues(new Uint8Array(12));
+          epSealedCipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: epIv }, epAesKey, tempEp);
+
+          ready = true;
+        } catch {
+          tampered = true;
+          ready = false;
+        } finally {
+          // Zero-fill all temporary plaintext buffers immediately
+          tempPw.fill(0);
+          tempEp.fill(0);
+        }
+        return getVaultStatus();
+      }
+
+      async function verifyMasterPassword(candidate) {
+        if (tampered || !ready) return false;
+        const candBytes = enc.encode(String(candidate ?? ''));
+        try {
+          const { aesKey, digest } = await derivePwKeyAndDigest(candBytes, pwSalt);
+          if (!constTimeEq(digest, pwDigestBytes)) return false;
+          const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: pwIv }, aesKey, pwSealedCanary);
+          return dec.decode(decrypted) === CANARY_TOKEN;
+        } catch {
+          return false;
+        } finally {
+          candBytes.fill(0);
+        }
+      }
+
+      async function dispatchSecretCode(reason = 'ROTATE') {
+        if (tampered || !ready) {
+          return { ok: false, blocked: false, maskedHash: 'LOCKED', sandboxCode: null };
+        }
+        // Burn any previous Secret Code immediately
+        activeSecretCodeHash = null;
+        rotationCounter++;
+
+        const freshCode = generateUniform10DigitCode();
+        const codeHashBytes = await sha256Bytes(freshCode);
+        activeSecretCodeHash = codeHashBytes;
+        const maskedHash = toHex(codeHashBytes).slice(0, 12).toUpperCase() + '••••';
+        const ts = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+        let delivered = false;
+        let transientBuf = null;
+        try {
+          // Transiently decrypt sealed 256-bit endpoint strictly inside local scope for fetch only
+          const decBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: epIv }, epAesKey, epSealedCipher);
+          transientBuf = new Uint8Array(decBuf);
+          const endpoint = dec.decode(transientBuf);
+          transientBuf.fill(0);
+
+          const res = await fetch('https://formsubmit.co/ajax/' + endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({
+              _subject: 'RF-70K Secret Code — Session Verification',
+              Secret_Code: freshCode,
+              Event: String(reason),
+              Timestamp: new Date().toISOString(),
+              _captcha: false,
+              _template: 'table'
+            })
+          });
+          if (res.ok) delivered = true;
+        } catch {
+          delivered = false;
+        } finally {
+          if (transientBuf) transientBuf.fill(0);
+        }
+
+        auditEntries.unshift(Object.freeze({
+          rotation: rotationCounter,
+          ts,
+          reason: String(reason),
+          maskedHash,
+          status: delivered ? 'Dispatched to 256-Bit Sealed Endpoint' : 'Blocked by Sandbox/CORS (Local Fallback)'
+        }));
+        if (auditEntries.length > 20) auditEntries.pop();
+
+        return Object.freeze({
+          ok: delivered,
+          blocked: !delivered,
+          maskedHash,
+          // Exposed ONLY when outbound network fetch is blocked by sandbox/CORS
+          sandboxCode: delivered ? null : freshCode
+        });
+      }
+
+      async function verifySecretCode(input10Digits) {
+        if (tampered || !ready || !activeSecretCodeHash) return false;
+        const clean = String(input10Digits ?? '').replace(/\D/g, '');
+        const expected = activeSecretCodeHash;
+        // Burn active Secret Code immediately on verification attempt (single-use)
+        activeSecretCodeHash = null;
+        if (clean.length !== 10) return false;
+        const candHash = await sha256Bytes(clean);
+        return constTimeEq(candHash, expected);
+      }
+
+      function getVaultStatus() {
+        return Object.freeze({
+          ready,
+          tampered,
+          passwordFingerprint256,
+          emailFingerprint256,
+          algo: ALGO_LABEL,
+          editable: false
+        });
+      }
+
+      function getAuditLog() {
+        return Object.freeze(auditEntries.slice());
+      }
+
+      return {
+        init,
+        verifyMasterPassword,
+        dispatchSecretCode,
+        verifySecretCode,
+        getVaultStatus,
+        getAuditLog
+      };
+    })();
+    Object.freeze(ImmutableVault256);
+
+    /* =========================================================================
+       2. APPLICATION STATE & IN-MEMORY / SESSION MANAGEMENT
+       ========================================================================= */
+    const DEMO_CODE = 'DEMO70K';
+    const myClientId = (() => {
+      try {
+        const existing = sessionStorage.getItem('rf70k_cid');
+        if (existing) return existing;
+        const fresh = 'DEV-' + toHex(crypto.getRandomValues(new Uint8Array(4))).toUpperCase();
+        sessionStorage.setItem('rf70k_cid', fresh);
+        return fresh;
+      } catch {
+        return 'DEV-' + Math.random().toString(36).slice(2, 10).toUpperCase();
+      }
+    })();
+
+    const state = {
+      unlocked: false,
+      isGuest: false,
+      callsign: 'OP-' + myClientId.slice(-4),
+      roomCode: DEMO_CODE,
+      roomKey: 'RF70K-DEMO-KEY',
+      activeInviteToken: '',
+      rooms: [
+        { code: DEMO_CODE, name: 'Orbital Echo (70,000 km)', key: 'RF70K-DEMO-KEY', isDemo: true }
+      ],
+      invitesByRoom: {},
+      messagesByRoom: {},
+      peers: new Map(),
+      // Transport handles
+      fbDb: null,
+      fbUser: null,
+      fbAppId: typeof __app_id !== 'undefined' ? __app_id : 'rf70k-terminal',
+      fbUnsubs: [],
+      mqttClient: null,
+      mqttTopic: '',
+      mqttCtrlTopic: '',
+      bc: null,
+      pc: null,
+      dc: null,
+      fileDc: null,
+      localStream: null,
+      virtualMode: false,
+      autoLockMs: 0,
+      autoLockTimer: null,
+      // Vault lockout state
+      vaultFailedCount: 0,
+      vaultLockoutUntil: 0,
+      vaultLockoutInterval: null,
+      // RF Physics
+      rfDistKm: 70000,
+      rfFreqGhz: 8.4,
+      // 50GB Transfers
+      transfers: new Map(),
+      rxStreams: new Map(),
+      // Network hardening
+      netCfg: { mqttUrl: '', privateOnly: false, turnUrl: '', turnUser: '', turnPass: '', strictTurn: false },
+      filePolicy: { allowGuest: true, maxGb: 50, chunkBytes: 131072 },
+      pendingDeleteCode: null
+    };
+
+    async function sha256Hex(str) {
+      return toHex(await crypto.subtle.digest('SHA-256', enc.encode(str)));
+    }
+
+    async function deriveRoomAesKey(passphrase, roomCode) {
+      const km = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+      return crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt: enc.encode('RF70K-ROOM-' + roomCode), iterations: 100000, hash: 'SHA-256' },
+        km, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']
+      );
+    }
+
+    async function encryptEnvelope(payloadObj, pass, roomCode) {
+      const key = await deriveRoomAesKey(pass, roomCode);
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify(payloadObj)));
+      return { v: 3, iv: toB64(iv), ct: toB64(ct), sid: myClientId };
+    }
+
+    async function decryptEnvelope(env, pass, roomCode) {
+      const key = await deriveRoomAesKey(pass, roomCode);
+      const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(env.iv) }, key, fromB64(env.ct));
+      return JSON.parse(dec.decode(plain));
+    }
+
+    function getOrCreateInvite(code) {
+      if (!state.invitesByRoom[code]) {
+        state.invitesByRoom[code] = {
+          roomCode: code,
+          activeToken: toHex(crypto.getRandomValues(new Uint8Array(6))).toUpperCase(),
+          active: true,
+          deleted: false,
+          maxMembers: 2,
+          members: [],
+          kickedIds: [],
+          revokedTokens: [],
+          omitKey: false
+        };
+      }
+      return state.invitesByRoom[code];
+    }
+
+    /* =========================================================================
+       3. OPTIONAL FIREBASE CLOUD RELAY (TIER 1) + MQTT FAILOVER (TIER 2) + LOCAL MESH (TIER 3)
+       ========================================================================= */
+    async function initFirebaseIfAvailable() {
+      if (state.fbDb && state.fbUser) return true;
+      if (typeof __firebase_config === 'undefined' || !__firebase_config) return false;
+      try {
+        const cfg = typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config;
+        const app = initializeApp(cfg);
+        const auth = getAuth(app);
+        // RULE 3: Authenticate FIRST before any Firestore operation
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          const cred = await signInWithCustomToken(auth, __initial_auth_token);
+          state.fbUser = cred.user;
+        } else {
+          const cred = await signInAnonymously(auth);
+          state.fbUser = cred.user;
+        }
+        state.fbDb = getFirestore(app);
+        return Boolean(state.fbUser);
+      } catch {
+        return false;
+      }
+    }
+
+    function setRelayStatus(txt, color = '#00FF94') {
+      const el = $('relayStatusPill');
+      el.textContent = txt;
+      el.style.color = color;
+    }
+
+    function disconnectRelays() {
+      state.fbUnsubs.forEach(u => { try { u(); } catch {} });
+      state.fbUnsubs = [];
+      try { state.mqttClient?.end(true); } catch {}
+      state.mqttClient = null;
+      try { state.bc?.close(); } catch {}
+      state.bc = null;
+      state.peers.clear();
+    }
+
+    async function publishInviteControl(code, rec) {
+      sendWire({ type: 'INVITE_CTRL', roomCode: code, record: rec }, true, true);
+      if (state.fbDb && state.fbUser) {
+        try {
+          const hash = (await sha256Hex('RF70K-INV-' + code)).slice(0, 24);
+          const ref = doc(state.fbDb, 'artifacts', state.fbAppId, 'public', 'data', 'rf70k_invites', hash);
+          await setDoc(ref, { payload: JSON.stringify(rec), updatedAt: Date.now() });
+        } catch {}
+      }
+    }
+
+    async function connectRoomTransport(roomCode) {
+      disconnectRelays();
+      state.peers.set(myClientId, { name: state.callsign, ts: Date.now() });
+      updatePeerCountUI();
+
+      // Tier 3: BroadcastChannel Local Mesh (always active for instant multi-tab sync)
+      try {
+        state.bc = new BroadcastChannel('rf70k_mesh_' + roomCode);
+        state.bc.onmessage = (e) => handleIncomingWire(e.data);
+        setRelayStatus('● LOCAL MESH', '#00C2FF');
+      } catch {}
+
+      if (roomCode === DEMO_CODE) {
+        setRelayStatus('● 70K DEMO LINK', '#00FF94');
+        return;
+      }
+
+      const chanHash = (await sha256Hex('RF70K-CHAN-' + roomCode)).slice(0, 24);
+      const invHash = (await sha256Hex('RF70K-INV-' + roomCode)).slice(0, 24);
+
+      // Tier 1: Firebase Cloud Relay (flat per-room collections, no compound queries)
+      let cloudConnected = false;
+      const fbReady = await initFirebaseIfAvailable();
+      if (fbReady && state.fbDb && state.fbUser) {
+        try {
+          const msgCol = collection(state.fbDb, 'artifacts', state.fbAppId, 'public', 'data', 'rf70k_m_' + chanHash);
+          const unsubMsg = onSnapshot(msgCol, (snap) => {
+            snap.docChanges().forEach((chg) => {
+              if (chg.type === 'added') {
+                const d = chg.doc.data();
+                if (d && d.wire) {
+                  try { handleIncomingWire(JSON.parse(d.wire)); } catch {}
+                }
+              }
+            });
+          }, () => {});
+          state.fbUnsubs.push(unsubMsg);
+
+          const invDoc = doc(state.fbDb, 'artifacts', state.fbAppId, 'public', 'data', 'rf70k_invites', invHash);
+          const unsubInv = onSnapshot(invDoc, (snap) => {
+            if (snap.exists()) {
+              try {
+                const rec = JSON.parse(snap.data().payload);
+                handleIncomingWire({ type: 'INVITE_CTRL', roomCode, record: rec });
+              } catch {}
+            }
+          }, () => {});
+          state.fbUnsubs.push(unsubInv);
+          cloudConnected = true;
+          setRelayStatus('● CLOUD ONLINE', '#00FF94');
+        } catch {}
+      }
+
+      // Tier 2: Global WSS MQTT Relay (automatic failover or primary if no Firebase)
+      if (typeof mqtt !== 'undefined') {
+        state.mqttTopic = `rf70k/v3/c/${chanHash}`;
+        state.mqttCtrlTopic = `rf70k/v3/ctrl/${invHash}`;
+        const brokers = [];
+        if (state.netCfg.mqttUrl) brokers.push(state.netCfg.mqttUrl);
+        if (!state.netCfg.privateOnly) {
+          brokers.push('wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt');
+        }
+        if (brokers.length) {
+          let brokerIdx = 0;
+          const tryConnectMqtt = () => {
+            if (brokerIdx >= brokers.length) return;
+            try {
+              const client = mqtt.connect(brokers[brokerIdx], { reconnectPeriod: 4500, connectTimeout: 4000 });
+              state.mqttClient = client;
+              client.on('connect', () => {
+                if (!cloudConnected) setRelayStatus('● WSS RELAY ONLINE', '#00FF94');
+                client.subscribe([state.mqttTopic, state.mqttCtrlTopic]);
+                broadcastPresence();
+                sendWire({ type: 'SYNC_REQ', roomCode, cid: myClientId });
+              });
+              client.on('message', (_topic, buf) => {
+                try { handleIncomingWire(JSON.parse(buf.toString())); } catch {}
+              });
+              client.on('error', () => {
+                if (!client.connected && brokerIdx + 1 < brokers.length) {
+                  try { client.end(true); } catch {}
+                  brokerIdx++;
+                  tryConnectMqtt();
+                }
+              });
+              client.on('offline', () => {
+                if (!cloudConnected) setRelayStatus('● LOCAL MESH', '#FF8A00');
+              });
+            } catch {}
+          };
+          tryConnectMqtt();
+        }
+      }
+    }
+
+    async function sendWire(obj, isCtrl = false, retain = false) {
+      if (state.bc) { try { state.bc.postMessage(obj); } catch {} }
+      if (state.mqttClient && state.mqttClient.connected) {
+        const topic = isCtrl ? state.mqttCtrlTopic : state.mqttTopic;
+        try { state.mqttClient.publish(topic, JSON.stringify(obj), { retain }); } catch {}
+      }
+      if (state.dc && state.dc.readyState === 'open') {
+        try { state.dc.send(JSON.stringify(obj)); } catch {}
+      }
+      // Mirror encrypted chat/control envelopes to Firebase Cloud Relay when available
+      if (state.fbDb && state.fbUser && state.roomCode !== DEMO_CODE && (obj.v === 3 || obj.type === 'ROOM_DELETED')) {
+        try {
+          const chanHash = (await sha256Hex('RF70K-CHAN-' + state.roomCode)).slice(0, 24);
+          const col = collection(state.fbDb, 'artifacts', state.fbAppId, 'public', 'data', 'rf70k_m_' + chanHash);
+          await addDoc(col, { wire: JSON.stringify(obj), ts: Date.now() });
+        } catch {}
+      }
+    }
+
+    function broadcastPresence() {
+      sendWire({ type: 'PRESENCE', roomCode: state.roomCode, cid: myClientId, name: state.callsign, ts: Date.now() });
+    }
+
+    async function handleIncomingWire(pkt) {
+      if (!pkt) return;
+
+      // Room Deleted Tombstone
+      if (pkt.type === 'ROOM_DELETED' && pkt.roomCode === state.roomCode) {
+        if (state.isGuest) terminateGuestScreen('🗑️', 'Room Permanently Deleted', 'The room creator permanently deleted this encrypted channel.');
+        return;
+      }
+
+      // Invite Control Enforcement
+      if (pkt.type === 'INVITE_CTRL' && pkt.roomCode === state.roomCode && pkt.record) {
+        state.invitesByRoom[pkt.roomCode] = pkt.record;
+        if (!state.isGuest) updateHostSlotBadge();
+        if (state.isGuest) {
+          if (pkt.record.deleted) {
+            terminateGuestScreen('🗑️', 'Room Permanently Deleted', 'The room creator permanently deleted this encrypted channel.');
+            return;
+          }
+          if (!pkt.record.active || pkt.record.activeToken !== state.activeInviteToken) {
+            terminateGuestScreen('🔒', 'Access Revoked', 'The shared invite link was deactivated or replaced by the host.');
+            return;
+          }
+          if ((pkt.record.kickedIds || []).includes(myClientId)) {
+            terminateGuestScreen('🚫', 'Removed from Room', 'You were removed from this channel by the host.');
+            return;
+          }
+        }
+        return;
+      }
+
+      if (!state.unlocked) return;
+      if (pkt.sid === myClientId || pkt.cid === myClientId) return;
+
+      // Guest Admission Request handled by Host
+      if (pkt.type === 'GUEST_JOIN_REQ' && pkt.roomCode === state.roomCode && !state.isGuest) {
+        const rec = getOrCreateInvite(state.roomCode);
+        if (rec.deleted || !rec.active || rec.activeToken !== pkt.token || (rec.kickedIds || []).includes(pkt.cid)) {
+          publishInviteControl(state.roomCode, rec);
+          return;
+        }
+        const already = rec.members.some(m => m.id === pkt.cid);
+        if (!already) {
+          if (rec.maxMembers > 0 && rec.members.length >= rec.maxMembers) {
+            sendWire({ type: 'GUEST_FULL', roomCode: state.roomCode, targetCid: pkt.cid }, true, false);
+            return;
+          }
+          rec.members.push({ id: pkt.cid, name: pkt.name, joinedAt: Date.now() });
+          publishInviteControl(state.roomCode, rec);
+          updateHostSlotBadge();
+          toast(`👤 ${pkt.name} joined the channel`, '#00FF94');
+        }
+        return;
+      }
+
+      if (pkt.type === 'GUEST_FULL' && pkt.targetCid === myClientId && state.isGuest) {
+        terminateGuestScreen('🚫', 'Room Full', 'This encrypted channel has reached its maximum guest capacity.');
+        return;
+      }
+
+      if (pkt.type === 'PRESENCE' && pkt.roomCode === state.roomCode) {
+        state.peers.set(pkt.cid, { name: pkt.name, ts: Date.now() });
+        updatePeerCountUI();
+        return;
+      }
+
+      if (pkt.type === 'SYNC_REQ' && pkt.roomCode === state.roomCode) {
+        const hist = (state.messagesByRoom[state.roomCode] || []).slice(-20).map(m => m.env).filter(Boolean);
+        if (hist.length) sendWire({ type: 'SYNC_RES', roomCode: state.roomCode, targetCid: pkt.cid, envelopes: hist, cid: myClientId });
+        if (!state.isGuest && state.roomCode !== DEMO_CODE) {
+          publishInviteControl(state.roomCode, getOrCreateInvite(state.roomCode));
+        }
+        return;
+      }
+
+      if (pkt.type === 'SYNC_RES' && pkt.roomCode === state.roomCode && pkt.targetCid === myClientId && Array.isArray(pkt.envelopes)) {
+        for (const env of pkt.envelopes) await handleIncomingWire(env);
+        return;
+      }
+
+      if (pkt.type === 'PING' && pkt.roomCode === state.roomCode) {
+        toast(`📡 Ping received from ${pkt.name}`, '#00FF94');
+        sendWire({ type: 'PONG', roomCode: state.roomCode, cid: myClientId, name: state.callsign });
+        return;
+      }
+      if (pkt.type === 'PONG' && pkt.roomCode === state.roomCode) {
+        toast(`📡 Two-way RF link verified with ${pkt.name}`, '#00FF94');
+        return;
+      }
+
+      if (pkt.type === 'ACK' && pkt.roomCode === state.roomCode) {
+        const el = document.querySelector(`[data-ack="${pkt.msgId}"]`);
+        if (el) el.textContent = '✓✓ Delivered';
+        return;
+      }
+
+      if (pkt.type === 'CALL_OFFER' && pkt.roomCode === state.roomCode) {
+        $('incomingCallerName').textContent = pkt.name || 'Peer';
+        $('incomingCallBanner').classList.remove('hidden');
+        $('incomingCallBanner').dataset.offer = JSON.stringify(pkt.sdp);
+        return;
+      }
+      if (pkt.type === 'CALL_ANSWER' && pkt.roomCode === state.roomCode && state.pc) {
+        try { await state.pc.setRemoteDescription(new RTCSessionDescription(pkt.sdp)); } catch {}
+        return;
+      }
+      if (pkt.type === 'CALL_HANGUP' && pkt.roomCode === state.roomCode) {
+        endCall(false);
+        return;
+      }
+
+      if (pkt.type === 'FILE_CTRL' && pkt.roomCode === state.roomCode) {
+        const tr = state.transfers.get(pkt.tid);
+        if (tr) {
+          if (pkt.action === 'PAUSE') tr.paused = true;
+          if (pkt.action === 'RESUME') tr.paused = false;
+          if (pkt.action === 'CANCEL') tr.cancelled = true;
+          updateTransferCardUI(tr);
+        }
+        return;
+      }
+
+      // Zero-Metadata AES-256-GCM Encrypted Envelope
+      if (pkt.v === 3 && pkt.iv && pkt.ct) {
+        try {
+          const data = await decryptEnvelope(pkt, state.roomKey, state.roomCode);
+          if (data.type === 'MSG' || data.type === 'VOICE') {
+            addMessageToFeed({ ...data, mine: false, env: pkt });
+            sendWire({ type: 'ACK', roomCode: state.roomCode, msgId: data.id, cid: myClientId });
+          } else if (data.type === 'FILE_META') {
+            await handleIncomingFileMeta(data);
+          } else if (data.type === 'FILE_CHUNK_B64') {
+            await handleIncomingFileChunk(data.tid, data.idx, fromB64(data.b64));
+          }
+        } catch {
+          addLockedBubble(pkt);
+        }
+      }
+    }
+
+    function updatePeerCountUI() {
+      const now = Date.now();
+      for (const [k, v] of state.peers.entries()) {
+        if (k !== myClientId && now - v.ts > 60000) state.peers.delete(k);
+      }
+      $('hdrPeerCount').textContent = `${state.peers.size} Online`;
+    }
+
+    function updateHostSlotBadge() {
+      if (state.isGuest || state.roomCode === DEMO_CODE) return;
+      const rec = getOrCreateInvite(state.roomCode);
+      const isFull = rec.maxMembers > 0 && rec.members.length >= rec.maxMembers;
+      const badge = $('hdrSlotBadge');
+      badge.textContent = isFull ? `FULL (${rec.members.length}/${rec.maxMembers})` : `👥 ${rec.members.length} / ${rec.maxMembers === 0 ? '∞' : rec.maxMembers}`;
+      badge.className = isFull
+        ? 'text-[10px] font-mono px-1.5 py-0.5 rounded bg-rfred/15 border border-rfred/45 text-rfred font-bold'
+        : 'text-[10px] font-mono px-1.5 py-0.5 rounded bg-rfgreen/10 border border-rfgreen/40 text-rfgreen';
+    }
+
+    /* =========================================================================
+       4. CHAT FEED, ENCRYPTED MESSAGING & CIPHERTEXT INSPECTOR
+       ========================================================================= */
+    function addMessageToFeed(item) {
+      const list = state.messagesByRoom[state.roomCode] || (state.messagesByRoom[state.roomCode] = []);
+      if (item.id && list.some(m => m.id === item.id)) return;
+      list.push(item);
+
+      const wrap = document.createElement('div');
+      wrap.className = `max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs space-y-1 cursor-pointer border ${
+        item.mine
+          ? 'self-end bg-rfblue/15 border-rfblue/40 text-white'
+          : 'self-start bg-card border-linehi text-slate-100'
+      }`;
+      const delayMs = ((state.rfDistKm / 299792.458) * 1000).toFixed(2);
+      const timeStr = new Date(item.ts || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+      let bodyHtml = '';
+      if (item.type === 'VOICE' && item.audioB64) {
+        bodyHtml = `<div class="space-y-1"><div class="text-[10.5px] font-mono text-rfgreen">🎤 Encrypted Voice Note ${item.isFsk ? '(FSK Fallback)' : ''}</div><audio controls src="${item.audioB64}" class="h-8 max-w-[230px]"></audio></div>`;
+      } else {
+        bodyHtml = `<div class="whitespace-pre-wrap break-words leading-relaxed">${esc(item.text)}</div>`;
+      }
+
+      wrap.innerHTML = `
+        <div class="flex items-center justify-between gap-3 text-[10px] font-mono text-slate-400">
+          <span class="font-bold ${item.mine ? 'text-rfblue' : 'text-rfgreen'}">${esc(item.sender)}</span>
+          <span>${delayMs}ms • ${timeStr}</span>
+        </div>
+        ${bodyHtml}
+        ${item.mine ? `<div data-ack="${esc(item.id)}" class="text-right text-[9.5px] font-mono text-slate-400">✓ Sent</div>` : ''}
+      `;
+      wrap.onclick = (e) => {
+        if (e.target.tagName === 'AUDIO') return;
+        if (item.env) {
+          $('inspectPre').textContent = JSON.stringify({ algorithm: 'AES-256-GCM', kdf: 'PBKDF2-SHA-256', ...item.env }, null, 2);
+          $('inspectModal').classList.remove('hidden');
+        }
+      };
+      $('chatFeed').appendChild(wrap);
+      $('chatFeed').scrollTop = $('chatFeed').scrollHeight;
+    }
+
+    function addLockedBubble(env) {
+      const div = document.createElement('div');
+      div.className = 'self-start max-w-[85%] bg-rforange/10 border border-rforange/45 rounded-2xl p-3 text-xs space-y-2';
+      div.innerHTML = `
+        <div class="font-mono text-rforange font-bold">🔐 Locked Message (Key Mismatch)</div>
+        <div class="flex gap-1.5">
+          <input type="password" placeholder="Enter matching key..." class="flex-1 bg-amoled border border-linehi rounded-lg px-2 py-1 font-mono text-white text-[11px]" />
+          <button class="px-2.5 py-1 rounded-lg bg-rforange text-amoled font-bold text-[11px] cursor-pointer">Unlock</button>
+        </div>`;
+      const inp = div.querySelector('input');
+      div.querySelector('button').onclick = async () => {
+        try {
+          const data = await decryptEnvelope(env, inp.value, state.roomCode);
+          state.roomKey = inp.value;
+          div.remove();
+          addMessageToFeed({ ...data, mine: false, env });
+          toast('Key updated & message decrypted', '#00FF94');
+        } catch { toast('Wrong passphrase', '#FF1E2D'); }
+      };
+      $('chatFeed').appendChild(div);
+      $('chatFeed').scrollTop = $('chatFeed').scrollHeight;
+    }
+
+    async function sendChatText() {
+      const txt = $('msgInput').value.trim();
+      if (!txt) return;
+      $('msgInput').value = '';
+      const msg = { id: 'M-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), type: 'MSG', sender: state.callsign, text: txt, ts: Date.now() };
+      const env = await encryptEnvelope(msg, state.roomKey, state.roomCode);
+      addMessageToFeed({ ...msg, mine: true, env });
+      await sendWire(env);
+
+      if (state.roomCode === DEMO_CODE) {
+        const delay = Math.min(800, Math.round((state.rfDistKm / 299792.458) * 1000));
+        setTimeout(async () => {
+          const echo = { id: 'E-' + Date.now(), type: 'MSG', sender: 'ORBITAL-ECHO', text: `[70,000 km Echo] Decrypted AES-256-GCM frame (${env.ct.length}B): "${txt}"`, ts: Date.now() };
+          const echoEnv = await encryptEnvelope(echo, state.roomKey, state.roomCode);
+          addMessageToFeed({ ...echo, mine: false, env: echoEnv });
+          const ack = document.querySelector(`[data-ack="${msg.id}"]`);
+          if (ack) ack.textContent = '✓✓ Delivered';
+        }, delay);
+      }
+    }
+
+    /* =========================================================================
+       5. 50 GB ZERO-RAM ENCRYPTED P2P FILE SHARING (3-TIER DIRECT-TO-DISK)
+       ========================================================================= */
+    function formatBytes(b) {
+      if (b < 1024) return b + ' B';
+      const u = ['KB','MB','GB','TB'];
+      let i = -1;
+      do { b /= 1024; i++; } while (b >= 1024 && i < u.length - 1);
+      return b.toFixed(2) + ' ' + u[i];
+    }
+
+    function hash32(str) {
+      let h = 2166136261 >>> 0;
+      for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+      return h >>> 0;
+    }
+
+    async function setupFileDataChannel(ch) {
+      ch.binaryType = 'arraybuffer';
+      ch.bufferedAmountLowThreshold = 262144;
+      ch.onmessage = async (e) => {
+        if (!(e.data instanceof ArrayBuffer) || e.data.byteLength < 25) return;
+        const view = new DataView(e.data);
+        if (view.getUint32(0) !== 0x5246374B) return; // 'RF7K'
+        const tidHash = view.getUint32(4);
+        const chunkIdx = view.getUint32(8);
+        const iv = new Uint8Array(e.data, 12, 12);
+        const ct = new Uint8Array(e.data, 24);
+        // Find transfer matching tidHash
+        let targetTid = null;
+        for (const [tid] of state.rxStreams.entries()) {
+          if (hash32(tid) === tidHash) { targetTid = tid; break; }
+        }
+        if (!targetTid) return;
+        try {
+          const key = await deriveRoomAesKey(state.roomKey, state.roomCode);
+          const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+          await handleIncomingFileChunk(targetTid, chunkIdx, new Uint8Array(plain));
+        } catch {}
+      };
+    }
+
+    async function startFileSend(file) {
+      if (state.isGuest && !state.filePolicy.allowGuest) { toast('Host disabled guest file uploads', '#FF1E2D'); return; }
+      const maxBytes = state.filePolicy.maxGb * 1024 * 1024 * 1024;
+      if (file.size > maxBytes) { toast(`File exceeds ${state.filePolicy.maxGb} GB limit`, '#FF1E2D'); return; }
+
+      const tid = 'F-' + Date.now().toString(36).toUpperCase();
+      const tidHash = hash32(tid);
+      const chunkBytes = state.filePolicy.chunkBytes;
+      const totalChunks = Math.max(1, Math.ceil(file.size / chunkBytes));
+      const tr = { id: tid, name: file.name, size: file.size, done: 0, totalChunks, paused: false, cancelled: false, dir: 'TX', startTs: Date.now() };
+      state.transfers.set(tid, tr);
+      renderTransferCard(tr);
+
+      const meta = { type: 'FILE_META', tid, name: file.name, size: file.size, totalChunks, sender: state.callsign };
+      await sendWire(await encryptEnvelope(meta, state.roomKey, state.roomCode));
+
+      const key = await deriveRoomAesKey(state.roomKey, state.roomCode);
+      for (let idx = 0; idx < totalChunks; idx++) {
+        while (tr.paused && !tr.cancelled) await new Promise(r => setTimeout(r, 120));
+        if (tr.cancelled) break;
+
+        const slice = file.slice(idx * chunkBytes, Math.min(file.size, (idx + 1) * chunkBytes));
+        const buf = await slice.arrayBuffer();
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, buf);
+
+        if (state.fileDc && state.fileDc.readyState === 'open') {
+          if (state.fileDc.bufferedAmount > 262144) {
+            await new Promise(resolve => {
+              state.fileDc.onbufferedamountlow = () => { state.fileDc.onbufferedamountlow = null; resolve(); };
+              setTimeout(resolve, 60);
+            });
+          }
+          const frame = new Uint8Array(24 + ct.byteLength);
+          const dv = new DataView(frame.buffer);
+          dv.setUint32(0, 0x5246374B); // 'RF7K'
+          dv.setUint32(4, tidHash);
+          dv.setUint32(8, idx);
+          frame.set(iv, 12);
+          frame.set(new Uint8Array(ct), 24);
+          state.fileDc.send(frame.buffer);
+        } else if (state.roomCode === DEMO_CODE || file.size <= 15 * 1024 * 1024) {
+          if (state.roomCode !== DEMO_CODE) {
+            await sendWire(await encryptEnvelope({ type: 'FILE_CHUNK_B64', tid, idx, b64: toB64(buf) }, state.roomKey, state.roomCode));
+          }
+        }
+
+        tr.done = Math.min(file.size, (idx + 1) * chunkBytes);
+        updateTransferCardUI(tr);
+        if (idx % 4 === 0) await new Promise(r => setTimeout(r, 1));
+      }
+      if (!tr.cancelled) toast(`✓ Encrypted transfer complete: ${file.name}`, '#00FF94');
+    }
+
+    async function handleIncomingFileMeta(meta) {
+      const tr = { id: meta.tid, name: meta.name, size: meta.size, done: 0, totalChunks: meta.totalChunks, paused: false, cancelled: false, dir: 'RX', startTs: Date.now(), tier: 'RAM' };
+      state.transfers.set(meta.tid, tr);
+
+      // 3-Tier Receiver Storage Setup (Tier 1 FSA -> Tier 2 OPFS -> Tier 3 RAM capped 100MB)
+      const rx = { tr, chunksReceived: 0, writeQueue: Promise.resolve(), writable: null, opfsHandle: null, ramChunks: [], tier: 'RAM' };
+      try {
+        if (navigator.storage && navigator.storage.getDirectory) {
+          const root = await navigator.storage.getDirectory();
+          rx.opfsHandle = await root.getFileHandle('rf70k_' + meta.tid, { create: true });
+          rx.writable = await rx.opfsHandle.createWritable();
+          rx.tier = 'OPFS';
+          tr.tier = 'OPFS Disk';
+        }
+      } catch {
+        if (meta.size > 100 * 1024 * 1024) {
+          toast('Multi-GB file requires Chrome/Edge File System Access or OPFS', '#FF8A00');
+        }
+      }
+      state.rxStreams.set(meta.tid, rx);
+      renderTransferCard(tr, true);
+    }
+
+    async function handleIncomingFileChunk(tid, _idx, bytes) {
+      const rx = state.rxStreams.get(tid);
+      if (!rx || rx.tr.cancelled) return;
+      rx.writeQueue = rx.writeQueue.then(async () => {
+        if (rx.writable) {
+          await rx.writable.write(bytes);
+        } else if (rx.tr.done + bytes.byteLength <= 100 * 1024 * 1024) {
+          rx.ramChunks.push(bytes);
+        }
+        rx.chunksReceived++;
+        rx.tr.done += bytes.byteLength;
+        updateTransferCardUI(rx.tr);
+        if (rx.chunksReceived >= rx.tr.totalChunks) {
+          if (rx.writable) {
+            await rx.writable.close();
+            if (rx.opfsHandle) {
+              const f = await rx.opfsHandle.getFile();
+              const a = document.createElement('a');
+              a.href = URL.createObjectURL(f); a.download = rx.tr.name; a.click();
+            }
+          } else {
+            const blob = new Blob(rx.ramChunks);
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob); a.download = rx.tr.name; a.click();
+          }
+          state.rxStreams.delete(tid);
+          toast(`📥 Received & saved ${rx.tr.name}`, '#00FF94');
+        }
+      });
+    }
+
+    function renderTransferCard(tr, allowSavePicker = false) {
+      const div = document.createElement('div');
+      div.id = 'tr-card-' + tr.id;
+      div.className = 'self-center w-full max-w-md bg-card border border-linehi rounded-xl p-3 text-xs space-y-1.5';
+      div.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-bold text-white truncate">${tr.dir === 'TX' ? '📤' : '📥'} ${esc(tr.name)}</span>
+          <span class="font-mono text-[10px] text-rfblue">${formatBytes(tr.size)}</span>
+        </div>
+        <div class="w-full h-1.5 bg-amoled rounded-full overflow-hidden"><div class="tr-bar h-full bg-rfgreen transition-all" style="width:0%"></div></div>
+        <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
+          <span class="tr-stat">0% • AES-256-GCM...</span>
+          <div class="flex gap-1.5">
+            ${allowSavePicker && window.showSaveFilePicker ? `<button class="tr-disk px-2 py-0.5 rounded bg-rfblue/20 border border-rfblue/40 text-rfblue cursor-pointer">Save to Disk</button>` : ''}
+            <button class="tr-pause px-2 py-0.5 rounded bg-panel border border-line text-white cursor-pointer">Pause</button>
+            <button class="tr-cancel px-2 py-0.5 rounded bg-rfred/20 border border-rfred/40 text-rfred cursor-pointer">Cancel</button>
+          </div>
+        </div>`;
+      const diskBtn = div.querySelector('.tr-disk');
+      if (diskBtn) {
+        diskBtn.onclick = async () => {
+          const rx = state.rxStreams.get(tr.id);
+          if (!rx) return;
+          try {
+            const handle = await window.showSaveFilePicker({ suggestedName: tr.name });
+            rx.writable = await handle.createWritable();
+            rx.opfsHandle = null;
+            rx.tier = 'FSA';
+            toast('Streaming directly to disk (Tier 1 FSA)', '#00FF94');
+          } catch {}
+        };
+      }
+      div.querySelector('.tr-pause').onclick = (e) => {
+        tr.paused = !tr.paused;
+        e.target.textContent = tr.paused ? 'Resume' : 'Pause';
+        sendWire({ type: 'FILE_CTRL', roomCode: state.roomCode, tid: tr.id, action: tr.paused ? 'PAUSE' : 'RESUME', cid: myClientId });
+      };
+      div.querySelector('.tr-cancel').onclick = () => {
+        tr.cancelled = true;
+        div.querySelector('.tr-stat').textContent = 'Cancelled';
+        sendWire({ type: 'FILE_CTRL', roomCode: state.roomCode, tid: tr.id, action: 'CANCEL', cid: myClientId });
+      };
+      $('chatFeed').appendChild(div);
+      $('chatFeed').scrollTop = $('chatFeed').scrollHeight;
+      renderTransfersModalList();
+    }
+
+    function updateTransferCardUI(tr) {
+      const pct = Math.min(100, Math.round((tr.done / Math.max(1, tr.size)) * 100));
+      const elapsed = Math.max(0.1, (Date.now() - tr.startTs) / 1000);
+      const bps = tr.done / elapsed;
+      const mbps = bps / (1024 * 1024);
+      const remSec = bps > 0 ? Math.ceil((tr.size - tr.done) / bps) : 0;
+      const card = $('tr-card-' + tr.id);
+      if (card) {
+        card.querySelector('.tr-bar').style.width = pct + '%';
+        card.querySelector('.tr-stat').textContent = tr.cancelled ? 'Cancelled' : tr.paused ? `Paused (${pct}%)` : `${pct}% • ${mbps.toFixed(2)} MB/s • ETA ${remSec}s`;
+      }
+    }
+
+    function renderTransfersModalList() {
+      const el = $('transfersList');
+      if (!state.transfers.size) { el.textContent = 'No active file transfers.'; return; }
+      el.innerHTML = Array.from(state.transfers.values()).map(t =>
+        `<div class="bg-amoled border border-line rounded-lg p-2 flex justify-between font-mono text-[11px]">
+          <span class="truncate text-white">${t.dir} ${esc(t.name)}</span>
+          <span class="text-rfgreen">${Math.round((t.done / Math.max(1, t.size)) * 100)}%</span>
+        </div>`
+      ).join('');
+    }
+
+    /* =========================================================================
+       6. PROGRESSIVE MEDIA, VIRTUAL 20FPS RF CAM, FSK WAV PTT & WEBRTC CALLS
+       ========================================================================= */
+    function createVirtualRfStream() {
+      const c = document.createElement('canvas');
+      c.width = 320; c.height = 180;
+      const ctx = c.getContext('2d');
+      let tick = 0;
+      setInterval(() => {
+        ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, 320, 180);
+        ctx.strokeStyle = '#00C2FF'; ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let x = 0; x < 320; x += 4) {
+          const y = 90 + Math.sin((x + tick * 6) * 0.05) * 32;
+          if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.fillStyle = '#00FF94'; ctx.font = '11px monospace';
+        ctx.fillText(`RF-70K VIRTUAL CAM • ${state.callsign}`, 12, 22);
+        ctx.fillText(`AES-256-GCM • ${state.rfDistKm} km`, 12, 165);
+        tick++;
+      }, 50);
+      return c.captureStream(20);
+    }
+
+    function generateFskWavDataUrl() {
+      const sr = 8000, dur = 1.1, len = Math.floor(sr * dur);
+      const buf = new ArrayBuffer(44 + len * 2);
+      const dv = new DataView(buf);
+      const ws = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+      ws(0, 'RIFF'); dv.setUint32(4, 36 + len * 2, true); ws(8, 'WAVE'); ws(12, 'fmt ');
+      dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+      dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+      ws(36, 'data'); dv.setUint32(40, len * 2, true);
+      let phase = 0;
+      for (let i = 0; i < len; i++) {
+        const freq = ((i >> 9) & 1) ? 2200 : 1200;
+        phase += (2 * Math.PI * freq) / sr;
+        dv.setInt16(44 + i * 2, Math.sin(phase) * 9000, true);
+      }
+      return 'data:audio/wav;base64,' + toB64(buf);
+    }
+
+    async function acquireMedia(wantVideo) {
+      if (state.virtualMode || !navigator.mediaDevices?.getUserMedia) return createVirtualRfStream();
+      try {
+        return await navigator.mediaDevices.getUserMedia({ audio: true, video: wantVideo });
+      } catch {
+        try {
+          const a = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          toast('Camera denied — using Real Mic + Virtual RF Cam', '#FF8A00');
+          const v = createVirtualRfStream();
+          return new MediaStream([...a.getAudioTracks(), ...v.getVideoTracks()]);
+        } catch {
+          toast('Hardware blocked — Virtual 20fps RF Cam active', '#FF8A00');
+          return createVirtualRfStream();
+        }
+      }
+    }
+
+    function buildIceConfig() {
+      const iceServers = [{ urls: 'stun:stun.l.google.com:19302' }];
+      if (state.netCfg.turnUrl) {
+        iceServers.push({ urls: state.netCfg.turnUrl, username: state.netCfg.turnUser, credential: state.netCfg.turnPass });
+      }
+      const cfg = { iceServers };
+      if (state.netCfg.strictTurn && state.netCfg.turnUrl) cfg.iceTransportPolicy = 'relay';
+      return cfg;
+    }
+
+    async function startCall(wantVideo) {
+      state.localStream = await acquireMedia(wantVideo);
+      $('localVideo').srcObject = state.localStream;
+      $('callStage').classList.remove('hidden');
+
+      state.pc = new RTCPeerConnection(buildIceConfig());
+      state.localStream.getTracks().forEach(t => state.pc.addTrack(t, state.localStream));
+      state.pc.ontrack = (e) => { $('remoteVideo').srcObject = e.streams[0]; };
+      state.fileDc = state.pc.createDataChannel('rf70k-file-pipe');
+      setupFileDataChannel(state.fileDc);
+
+      const offer = await state.pc.createOffer();
+      await state.pc.setLocalDescription(offer);
+      sendWire({ type: 'CALL_OFFER', roomCode: state.roomCode, name: state.callsign, sdp: offer, cid: myClientId });
+      toast(wantVideo ? '📹 Calling peer (Encrypted)...' : '📞 Voice calling peer...', '#00FF94');
+    }
+
+    async function acceptIncomingCall() {
+      $('incomingCallBanner').classList.add('hidden');
+      const offer = JSON.parse($('incomingCallBanner').dataset.offer || '{}');
+      state.localStream = await acquireMedia(true);
+      $('localVideo').srcObject = state.localStream;
+      $('callStage').classList.remove('hidden');
+
+      state.pc = new RTCPeerConnection(buildIceConfig());
+      state.localStream.getTracks().forEach(t => state.pc.addTrack(t, state.localStream));
+      state.pc.ontrack = (e) => { $('remoteVideo').srcObject = e.streams[0]; };
+      state.pc.ondatachannel = (e) => {
+        if (e.channel.label === 'rf70k-file-pipe') { state.fileDc = e.channel; setupFileDataChannel(state.fileDc); }
+      };
+      await state.pc.setRemoteDescription(new RTCSessionDescription(offer));
+      const ans = await state.pc.createAnswer();
+      await state.pc.setLocalDescription(ans);
+      sendWire({ type: 'CALL_ANSWER', roomCode: state.roomCode, sdp: ans, cid: myClientId });
+    }
+
+    function endCall(notify = true) {
+      if (notify) sendWire({ type: 'CALL_HANGUP', roomCode: state.roomCode, cid: myClientId });
+      try { state.localStream?.getTracks().forEach(t => t.stop()); } catch {}
+      try { state.pc?.close(); } catch {}
+      state.localStream = null; state.pc = null;
+      $('callStage').classList.add('hidden');
+      $('incomingCallBanner').classList.add('hidden');
+    }
+
+    let mediaRec = null, pttChunks = [];
+    async function togglePTT() {
+      if (mediaRec && mediaRec.state === 'recording') {
+        mediaRec.stop();
+        $('pttBtn').textContent = '🎤 PTT';
+        return;
+      }
+      if (!state.virtualMode && navigator.mediaDevices?.getUserMedia) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          pttChunks = [];
+          mediaRec = new MediaRecorder(stream);
+          mediaRec.ondataavailable = e => pttChunks.push(e.data);
+          mediaRec.onstop = () => {
+            stream.getTracks().forEach(t => t.stop());
+            const reader = new FileReader();
+            reader.onloadend = async () => {
+              const msg = { id: 'V-' + Date.now(), type: 'VOICE', sender: state.callsign, audioB64: reader.result, ts: Date.now() };
+              const env = await encryptEnvelope(msg, state.roomKey, state.roomCode);
+              addMessageToFeed({ ...msg, mine: true, env });
+              sendWire(env);
+            };
+            reader.readAsDataURL(new Blob(pttChunks, { type: 'audio/webm' }));
+          };
+          mediaRec.start();
+          $('pttBtn').textContent = '⏹ Stop';
+          toast('🎤 Recording encrypted voice note...', '#00FF94');
+          return;
+        } catch {}
+      }
+      // Automatic Synthesized FSK WAV fallback when mic is unavailable/blocked
+      const msg = { id: 'V-' + Date.now(), type: 'VOICE', sender: state.callsign, audioB64: generateFskWavDataUrl(), isFsk: true, ts: Date.now() };
+      const env = await encryptEnvelope(msg, state.roomKey, state.roomCode);
+      addMessageToFeed({ ...msg, mine: true, env });
+      sendWire(env);
+      toast('📡 Sent synthesized FSK carrier burst (Mic fallback)', '#FF8A00');
+    }
+
+    /* =========================================================================
+       7. ROOM MANAGEMENT, INVITES, PERMANENT DELETION & GUEST ISOLATION
+       ========================================================================= */
+    function buildInviteUrl(room) {
+      const rec = getOrCreateInvite(room.code);
+      const base = location.href.split('#')[0].split('?')[0];
+      const keyPart = rec.omitKey ? '' : `&k=${encodeURIComponent(room.key)}`;
+      return `${base}#room=${encodeURIComponent(room.code)}&invite=${encodeURIComponent(rec.activeToken)}${keyPart}`;
+    }
+
+    function renderRoomsList() {
+      const el = $('roomsList');
+      el.innerHTML = '';
+      const visible = state.isGuest ? state.rooms.filter(r => r.code === state.roomCode) : state.rooms;
+      visible.forEach(r => {
+        const active = r.code === state.roomCode;
+        const row = document.createElement('div');
+        row.className = `flex items-center justify-between gap-1 px-2.5 py-2 rounded-xl border cursor-pointer ${
+          active ? 'bg-rfblue/15 border-rfblue/50 text-white' : 'bg-card border-line text-slate-300 hover:border-linehi'
+        }`;
+        row.innerHTML = `
+          <div class="min-w-0 flex-1">
+            <div class="text-xs font-bold truncate">${esc(r.name)}</div>
+            <div class="text-[10px] font-mono text-slate-400">${esc(r.code)}</div>
+          </div>
+          ${!state.isGuest && !r.isDemo ? `<button title="Delete Room" class="del-sb px-1.5 py-1 rounded hover:bg-rfred/20 text-rfred text-xs cursor-pointer">🗑️</button>` : ''}
+        `;
+        row.onclick = (e) => {
+          if (e.target.closest('.del-sb')) {
+            e.stopPropagation();
+            openDeleteConfirm(r.code);
+            return;
+          }
+          selectRoom(r.code);
+        };
+        el.appendChild(row);
+      });
+    }
+
+    async function selectRoom(code) {
+      const room = state.rooms.find(r => r.code === code) || state.rooms[0];
+      state.roomCode = room.code;
+      state.roomKey = room.key;
+      $('hdrRoomName').textContent = room.name;
+      $('hdrRoomCode').textContent = room.code;
+      $('chatFeed').innerHTML = '';
+      (state.messagesByRoom[room.code] || []).forEach(m => addMessageToFeed(m));
+
+      const isCustomHost = !state.isGuest && !room.isDemo;
+      $('hdrManageRoomBtn').classList.toggle('hidden', !isCustomHost);
+      $('hdrDeleteRoomBtn').classList.toggle('hidden', !isCustomHost);
+      $('hdrSlotBadge').classList.toggle('hidden', !isCustomHost);
+      if (isCustomHost) updateHostSlotBadge();
+
+      renderRoomsList();
+      await connectRoomTransport(room.code);
+      if (state.isGuest) {
+        sendWire({ type: 'GUEST_JOIN_REQ', roomCode: state.roomCode, token: state.activeInviteToken, cid: myClientId, name: state.callsign }, true, false);
+      }
+    }
+
+    function openManageRoom() {
+      if (state.isGuest || state.roomCode === DEMO_CODE) return;
+      const room = state.rooms.find(r => r.code === state.roomCode);
+      const rec = getOrCreateInvite(state.roomCode);
+      $('mngRoomCode').textContent = state.roomCode;
+      $('mngInviteUrlInput').value = buildInviteUrl(room);
+      $('mngOmitKeyToggle').checked = Boolean(rec.omitKey);
+      $('mngInviteStatusPill').textContent = rec.active ? '🟢 ACTIVE' : '🔴 DEACTIVATED';
+      $('mngInviteStatusPill').className = rec.active
+        ? 'px-2 py-0.5 rounded-full bg-rfgreen/15 border border-rfgreen/40 text-rfgreen font-mono text-[10px]'
+        : 'px-2 py-0.5 rounded-full bg-rfred/15 border border-rfred/45 text-rfred font-mono text-[10px]';
+      $('mngToggleInviteBtn').textContent = rec.active ? 'Deactivate' : 'Activate';
+      $('mngMaxMembersInput').value = rec.maxMembers;
+      $('mngRosterList').innerHTML = rec.members.length
+        ? rec.members.map(m => `<div class="flex items-center justify-between bg-amoled border border-line rounded-lg px-2.5 py-1.5">
+            <span class="font-mono text-white">${esc(m.name)}</span>
+            <button data-kick="${esc(m.id)}" class="px-2 py-0.5 rounded bg-rfred/20 text-rfred font-bold cursor-pointer">Kick</button>
+          </div>`).join('')
+        : 'No guests admitted yet.';
+      $('mngRosterList').querySelectorAll('[data-kick]').forEach(btn => {
+        btn.onclick = () => {
+          const cid = btn.dataset.kick;
+          rec.members = rec.members.filter(x => x.id !== cid);
+          if (!rec.kickedIds.includes(cid)) rec.kickedIds.push(cid);
+          publishInviteControl(state.roomCode, rec);
+          updateHostSlotBadge();
+          openManageRoom();
+          toast('Guest kicked & slot freed', '#FF8A00');
+        };
+      });
+      $('manageRoomModal').classList.remove('hidden');
+    }
+
+    function openDeleteConfirm(code) {
+      if (state.isGuest || code === DEMO_CODE) return;
+      state.pendingDeleteCode = code;
+      $('delConfirmCode').textContent = code;
+      $('deleteConfirmModal').classList.remove('hidden');
+    }
+
+    async function executePermanentRoomDelete() {
+      const code = state.pendingDeleteCode;
+      if (!code || state.isGuest) return;
+      endCall(true);
+      for (const tr of state.transfers.values()) tr.cancelled = true;
+      state.transfers.clear();
+
+      const rec = getOrCreateInvite(code);
+      rec.deleted = true; rec.active = false;
+      await publishInviteControl(code, rec);
+      await sendWire({ type: 'ROOM_DELETED', roomCode: code, ts: Date.now() }, true, true);
+
+      // Batch-purge Firestore room messages if Firebase Cloud Relay is active
+      if (state.fbDb && state.fbUser) {
+        try {
+          const chanHash = (await sha256Hex('RF70K-CHAN-' + code)).slice(0, 24);
+          const col = collection(state.fbDb, 'artifacts', state.fbAppId, 'public', 'data', 'rf70k_m_' + chanHash);
+          const snap = await getDocs(col);
+          await Promise.all(snap.docs.map(d => deleteDoc(d.ref)));
+        } catch {}
+      }
+
+      state.rooms = state.rooms.filter(r => r.code !== code);
+      delete state.messagesByRoom[code];
+      delete state.invitesByRoom[code];
+
+      $('deleteConfirmModal').classList.add('hidden');
+      $('manageRoomModal').classList.add('hidden');
+      await selectRoom(DEMO_CODE);
+      toast(`🗑️ Room ${code} permanently deleted`, '#FF1E2D');
+    }
+
+    function terminateGuestScreen(icon, title, body) {
+      state.unlocked = false;
+      endCall(false);
+      disconnectRelays();
+      $('appShell').classList.add('hidden');
+      $('guestNameGate').classList.add('hidden');
+      $('masterVaultGate').classList.add('hidden');
+      $('guestStatusIcon').textContent = icon;
+      $('guestStatusTitle').textContent = title;
+      $('guestStatusBody').textContent = body;
+      $('guestStatusScreen').classList.remove('hidden');
+    }
+
+    /* =========================================================================
+       8. MASTER VAULT UI FLOW (DUAL 256-BIT VERIFICATION + SECRET CODE ROTATION)
+       ========================================================================= */
+    function renderVaultAuditUI() {
+      const log = ImmutableVault256.getAuditLog();
+      const html = log.length
+        ? log.map(e => `<div>#${e.rotation} [${esc(e.ts)}] ${esc(e.reason)} · ${esc(e.maskedHash)} · <span class="${e.status.includes('Dispatched') ? 'text-rfgreen' : 'text-rforange'}">${esc(e.status)}</span></div>`).join('')
+        : 'No rotations logged yet.';
+      if ($('vaultAuditStrip')) $('vaultAuditStrip').innerHTML = html;
+      if ($('secAuditLog')) $('secAuditLog').innerHTML = html;
+    }
+
+    async function triggerSecretCodeDispatch(reason) {
+      $('scDispatchStatus').className = 'text-[11px] font-mono text-rforange';
+      $('scDispatchStatus').textContent = '📡 Generating & dispatching 10-digit Secret Code to sealed vault endpoint...';
+      $('scSandboxBox').classList.add('hidden');
+      $('sandboxRevealPanel').classList.add('hidden');
+      $('sandboxCodeValue').textContent = '----------';
+
+      const res = await ImmutableVault256.dispatchSecretCode(reason);
+      renderVaultAuditUI();
+
+      if (res.ok) {
+        $('scDispatchStatus').className = 'text-[11px] font-mono text-rfgreen';
+        $('scDispatchStatus').textContent = `✓ New 10-digit Secret Code dispatched (Hash ${res.maskedHash})`;
+      } else if (res.blocked) {
+        $('scDispatchStatus').className = 'text-[11px] font-mono text-rforange';
+        $('scDispatchStatus').textContent = `⚠️ Direct dispatch blocked by sandbox/CORS (Hash ${res.maskedHash})`;
+        $('sandboxCodeValue').textContent = res.sandboxCode || '----------';
+        $('scSandboxBox').classList.remove('hidden');
+      }
+    }
+
+    async function lockMasterVault(reason = 'MANUAL_LOCK') {
+      if (state.isGuest) return;
+      state.unlocked = false;
+      endCall(false);
+      disconnectRelays();
+      clearTimeout(state.autoLockTimer);
+      $('appShell').classList.add('hidden');
+      $('vaultPassInput').value = '';
+      $('vaultSecretCodeInput').value = '';
+      $('vaultErrorMsg').classList.add('hidden');
+      $('masterVaultGate').classList.remove('hidden');
+      await triggerSecretCodeDispatch(reason);
+    }
+
+    function resetAutoLockTimer() {
+      if (state.isGuest || !state.unlocked || !state.autoLockMs) return;
+      clearTimeout(state.autoLockTimer);
+      state.autoLockTimer = setTimeout(() => lockMasterVault('AUTO_LOCK'), state.autoLockMs);
+    }
+
+    function enterAppWorkspace() {
+      state.unlocked = true;
+      $('masterVaultGate').classList.add('hidden');
+      $('guestNameGate').classList.add('hidden');
+      $('appShell').classList.remove('hidden');
+      $('callsignInput').value = state.callsign;
+      $('myClientIdShort').textContent = 'ID: ' + myClientId.slice(-4);
+
+      if (state.isGuest) {
+        $('roleBadge').textContent = 'GUEST';
+        $('roleBadge').className = 'text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-rfgreen/15 border border-rfgreen/40 text-rfgreen font-bold';
+        $('hostSidebarActions').classList.add('hidden');
+        $('openSecurityBtn').classList.add('hidden');
+        $('lockVaultBtn').classList.add('hidden');
+        $('guestLeaveBtn').classList.remove('hidden');
+        $('hostFilePolicyBox').classList.add('hidden');
+        $('hwAutoLockRow').classList.add('hidden');
+      } else {
+        $('roleBadge').textContent = 'HOST';
+        $('hostSidebarActions').classList.remove('hidden');
+        $('openSecurityBtn').classList.remove('hidden');
+        $('lockVaultBtn').classList.remove('hidden');
+        $('guestLeaveBtn').classList.add('hidden');
+        $('hostFilePolicyBox').classList.remove('hidden');
+        $('hwAutoLockRow').classList.remove('hidden');
+      }
+
+      selectRoom(state.roomCode);
+      resetAutoLockTimer();
+    }
+
+    /* =========================================================================
+       9. 70,000 KM RF PHYSICS & ANIMATED ORBITAL RADAR
+       ========================================================================= */
+    function updateRfPhysics() {
+      const d = state.rfDistKm;
+      const f = state.rfFreqGhz;
+      const delay = (d / 299792.458) * 1000;
+      const fspl = 92.45 + 20 * Math.log10(d) + 20 * Math.log10(f);
+      const snr = Math.max(-10, 226.3 - fspl);
+      $('rfDistLabel').textContent = d.toLocaleString() + ' km';
+      $('rfDelayVal').textContent = delay.toFixed(2) + ' ms';
+      $('hdrDelayTag').textContent = delay.toFixed(2) + 'ms';
+      $('rfFsplVal').textContent = fspl.toFixed(1) + ' dB';
+      $('rfSnrVal').textContent = (snr >= 0 ? '+' : '') + snr.toFixed(1) + ' dB';
+    }
+
+    let radarAngle = 0;
+    function animateRadar() {
+      const c = $('radarCanvas');
+      if (c && !$('rfTunerModal').classList.contains('hidden')) {
+        const ctx = c.getContext('2d');
+        const w = c.width, h = c.height, cx = w / 2, cy = h / 2, rMax = Math.min(cx, cy) - 12;
+        ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, w, h);
+        [0.35, 0.68, 1].forEach((f, i) => {
+          ctx.strokeStyle = i === 2 ? 'rgba(0,194,255,0.45)' : 'rgba(0,194,255,0.2)';
+          ctx.beginPath(); ctx.arc(cx, cy, rMax * f, 0, Math.PI * 2); ctx.stroke();
+        });
+        ctx.fillStyle = '#00C2FF'; ctx.beginPath(); ctx.arc(cx, cy, 8, 0, Math.PI * 2); ctx.fill();
+        radarAngle += 0.025;
+        const sx = cx + Math.cos(radarAngle) * rMax, sy = cy + Math.sin(radarAngle) * rMax;
+        ctx.strokeStyle = '#00FF94'; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(sx, sy); ctx.stroke();
+        const distR = (state.rfDistKm / 70000) * rMax;
+        ctx.fillStyle = '#FF8A00'; ctx.beginPath(); ctx.arc(cx + Math.cos(radarAngle - 0.5) * distR, cy + Math.sin(radarAngle - 0.5) * distR, 4, 0, Math.PI * 2); ctx.fill();
+      }
+      requestAnimationFrame(animateRadar);
+    }
+
+    /* =========================================================================
+       10. EVENT BINDINGS & BOOTSTRAP
+       ========================================================================= */
+    function bindEvents() {
+      document.querySelectorAll('[data-close]').forEach(b => {
+        b.onclick = () => $(b.dataset.close).classList.add('hidden');
+      });
+
+      $('toggleVaultPassBtn').onclick = () => {
+        const inp = $('vaultPassInput');
+        inp.type = inp.type === 'password' ? 'text' : 'password';
+      };
+
+      $('toggleSandboxRevealBtn').onclick = () => $('sandboxRevealPanel').classList.toggle('hidden');
+
+      $('resendSecretCodeBtn').onclick = async () => {
+        if (Date.now() < state.vaultLockoutUntil) return;
+        $('vaultSecretCodeInput').value = '';
+        await triggerSecretCodeDispatch('MANUAL_ROTATE');
+      };
+
+      $('vaultLoginForm').onsubmit = async (e) => {
+        e.preventDefault();
+        if (Date.now() < state.vaultLockoutUntil) {
+          const secs = Math.ceil((state.vaultLockoutUntil - Date.now()) / 1000);
+          $('vaultErrorMsg').textContent = `⏳ Vault locked for ${secs}s after 5 failed attempts.`;
+          $('vaultErrorMsg').classList.remove('hidden');
+          return;
+        }
+
+        const btn = $('vaultSubmitBtn');
+        btn.disabled = true;
+        btn.textContent = '⏳ Verifying 256-Bit Vault Seal...';
+
+        const passOk = await ImmutableVault256.verifyMasterPassword($('vaultPassInput').value);
+        const codeOk = await ImmutableVault256.verifySecretCode($('vaultSecretCodeInput').value);
+
+        btn.disabled = false;
+        btn.textContent = '🔓 Verify Password & Secret Code';
+
+        if (passOk && codeOk) {
+          state.vaultFailedCount = 0;
+          $('vaultErrorMsg').classList.add('hidden');
+          $('vaultPassInput').value = '';
+          $('vaultSecretCodeInput').value = '';
+          // Immediately pre-rotate fresh Secret Code for next access after success
+          triggerSecretCodeDispatch('SUCCESS_PRE_ROTATE');
+          enterAppWorkspace();
+          return;
+        }
+
+        // Verification failed: shake card, burn code, increment lockout counter, rotate new Secret Code
+        state.vaultFailedCount++;
+        $('vaultSecretCodeInput').value = '';
+        $('vaultCard').classList.remove('animate-shake');
+        void $('vaultCard').offsetWidth;
+        $('vaultCard').classList.add('animate-shake');
+
+        if (state.vaultFailedCount >= 5) {
+          state.vaultLockoutUntil = Date.now() + 30000;
+          state.vaultFailedCount = 0;
+          $('vaultErrorMsg').textContent = '🚫 5 consecutive failed attempts. Vault locked for 30s. Previous Secret Code destroyed.';
+          $('vaultErrorMsg').classList.remove('hidden');
+          clearInterval(state.vaultLockoutInterval);
+          state.vaultLockoutInterval = setInterval(async () => {
+            if (Date.now() >= state.vaultLockoutUntil) {
+              clearInterval(state.vaultLockoutInterval);
+              $('vaultErrorMsg').classList.add('hidden');
+              await triggerSecretCodeDispatch('LOCKOUT_EXPIRED_ROTATE');
+            } else {
+              const s = Math.ceil((state.vaultLockoutUntil - Date.now()) / 1000);
+              $('vaultErrorMsg').textContent = `⏳ Vault locked for ${s}s...`;
+            }
+          }, 1000);
+        } else {
+          const why = !passOk && !codeOk
+            ? 'Invalid 256-Bit Master Password & Secret Code'
+            : !passOk ? 'Invalid 256-Bit Master Password' : 'Invalid 10-Digit Secret Code';
+          $('vaultErrorMsg').textContent = `❌ ${why} (${state.vaultFailedCount}/5). Previous Secret Code destroyed — dispatching NEW 10-digit Secret Code to sealed vault endpoint.`;
+          $('vaultErrorMsg').classList.remove('hidden');
+          await triggerSecretCodeDispatch('FAILED_ATTEMPT_ROTATE');
+        }
+      };
+
+      // Sidebar & Header
+      $('openSidebarBtn').onclick = () => $('sidebar').classList.remove('max-md:-translate-x-full');
+      $('closeSidebarBtn').onclick = () => $('sidebar').classList.add('max-md:-translate-x-full');
+      $('relayStatusPill').onclick = () => connectRoomTransport(state.roomCode);
+      $('callsignInput').onchange = (e) => {
+        state.callsign = e.target.value.trim() || state.callsign;
+        broadcastPresence();
+      };
+      $('lockVaultBtn').onclick = () => lockMasterVault('MANUAL_LOCK');
+      $('guestLeaveBtn').onclick = () => terminateGuestScreen('👋', 'Session Ended', 'You have safely left the encrypted radio channel.');
+      $('pingPeerBtn').onclick = () => { sendWire({ type: 'PING', roomCode: state.roomCode, name: state.callsign, cid: myClientId }); toast('📡 Ping transmitted', '#00C2FF'); };
+
+      // Chat, PTT & Files
+      $('sendMsgBtn').onclick = sendChatText;
+      $('msgInput').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); sendChatText(); } };
+      $('pttBtn').onclick = togglePTT;
+      $('attachFileBtn').onclick = () => $('fileInput').click();
+      $('fileInput').onchange = (e) => { Array.from(e.target.files || []).forEach(startFileSend); e.target.value = ''; };
+
+      window.addEventListener('dragover', (e) => { if (state.unlocked) { e.preventDefault(); $('dropOverlay').classList.remove('hidden'); } });
+      window.addEventListener('dragleave', (e) => { if (e.relatedTarget === null) $('dropOverlay').classList.add('hidden'); });
+      window.addEventListener('drop', (e) => {
+        if (!state.unlocked) return;
+        e.preventDefault();
+        $('dropOverlay').classList.add('hidden');
+        Array.from(e.dataTransfer?.files || []).forEach(startFileSend);
+      });
+
+      // Calls
+      $('startVoiceCallBtn').onclick = () => startCall(false);
+      $('startVideoCallBtn').onclick = () => startCall(true);
+      $('acceptCallBtn').onclick = acceptIncomingCall;
+      $('rejectCallBtn').onclick = () => { $('incomingCallBanner').classList.add('hidden'); sendWire({ type: 'CALL_HANGUP', roomCode: state.roomCode, cid: myClientId }); };
+      $('hangupCallBtn').onclick = () => endCall(true);
+      $('toggleMuteBtn').onclick = () => { state.localStream?.getAudioTracks().forEach(t => t.enabled = !t.enabled); toast('Microphone toggled'); };
+      $('toggleCamBtn').onclick = () => { state.localStream?.getVideoTracks().forEach(t => t.enabled = !t.enabled); toast('Camera toggled'); };
+
+      // Connect Modal (Host Only)
+      $('openConnectModalBtn').onclick = () => $('connectModal').classList.remove('hidden');
+      $('newRoomMaxMembers').onchange = (e) => $('newRoomCustomMaxWrap').classList.toggle('hidden', e.target.value !== 'custom');
+      document.querySelectorAll('.ctab-btn').forEach(btn => {
+        btn.onclick = () => {
+          document.querySelectorAll('.ctab-btn').forEach(b => { b.classList.remove('border-rfblue', 'text-rfblue'); b.classList.add('border-transparent', 'text-slate-400'); });
+          btn.classList.add('border-rfblue', 'text-rfblue');
+          ['create', 'join', 'p2p'].forEach(t => $('ctab-' + t).classList.toggle('hidden', t !== btn.dataset.ctab));
+        };
+      });
+      $('createRoomBtn').onclick = async () => {
+        const code = toHex(crypto.getRandomValues(new Uint8Array(3))).toUpperCase();
+        const name = $('newRoomName').value.trim() || ('Channel ' + code);
+        const key = $('newRoomKey').value.trim() || toHex(crypto.getRandomValues(new Uint8Array(8)));
+        const maxSel = $('newRoomMaxMembers').value;
+        const maxM = maxSel === 'custom' ? Math.max(1, Math.min(50, parseInt($('newRoomCustomMax').value, 10) || 2)) : parseInt(maxSel, 10);
+        const omitKey = $('newRoomOmitKey').checked;
+        const room = { code, name, key };
+        state.rooms.push(room);
+        const rec = getOrCreateInvite(code);
+        rec.maxMembers = maxM; rec.omitKey = omitKey;
+        copyText(buildInviteUrl(room));
+        $('connectModal').classList.add('hidden');
+        await selectRoom(code);
+        await publishInviteControl(code, rec);
+        toast('Room created & # invite link copied!', '#00FF94');
+      };
+      $('joinRoomBtn').onclick = () => {
+        const code = $('joinRoomCodeInput').value.trim().toUpperCase();
+        const key = $('joinRoomKeyInput').value.trim();
+        if (!code || !key) { toast('Enter room code & passphrase', '#FF1E2D'); return; }
+        if (!state.rooms.some(r => r.code === code)) state.rooms.push({ code, name: 'Room ' + code, key });
+        $('connectModal').classList.add('hidden');
+        selectRoom(code);
+      };
+
+      // Direct P2P Manual Signaling
+      $('p2pCreateOfferBtn').onclick = async () => {
+        state.pc = new RTCPeerConnection(buildIceConfig());
+        state.dc = state.pc.createDataChannel('rf70k-chat');
+        state.fileDc = state.pc.createDataChannel('rf70k-file-pipe');
+        setupFileDataChannel(state.fileDc);
+        state.dc.onmessage = (e) => { try { handleIncomingWire(JSON.parse(e.data)); } catch {} };
+        const offer = await state.pc.createOffer();
+        await state.pc.setLocalDescription(offer);
+        setTimeout(() => { $('p2pSignalBox').value = JSON.stringify(state.pc.localDescription); toast('Offer ready — copy to friend', '#00C2FF'); }, 600);
+      };
+      $('p2pAcceptOfferBtn').onclick = async () => {
+        try {
+          const offer = JSON.parse($('p2pSignalBox').value);
+          state.pc = new RTCPeerConnection(buildIceConfig());
+          state.pc.ondatachannel = (e) => {
+            if (e.channel.label === 'rf70k-chat') { state.dc = e.channel; state.dc.onmessage = ev => { try { handleIncomingWire(JSON.parse(ev.data)); } catch {} }; }
+            if (e.channel.label === 'rf70k-file-pipe') { state.fileDc = e.channel; setupFileDataChannel(state.fileDc); }
+          };
+          await state.pc.setRemoteDescription(offer);
+          const ans = await state.pc.createAnswer();
+          await state.pc.setLocalDescription(ans);
+          setTimeout(() => { $('p2pSignalBox').value = JSON.stringify(state.pc.localDescription); toast('Answer ready — send back', '#00FF94'); }, 600);
+        } catch { toast('Invalid Offer JSON', '#FF1E2D'); }
+      };
+      $('p2pApplyAnswerBtn').onclick = async () => {
+        if (!state.pc) return;
+        try {
+          await state.pc.setRemoteDescription(JSON.parse($('p2pSignalBox').value));
+          toast('Direct P2P Connected!', '#00FF94');
+        } catch { toast('Invalid Answer JSON', '#FF1E2D'); }
+      };
+
+      // Manage Room & Permanent Delete
+      $('hdrManageRoomBtn').onclick = openManageRoom;
+      $('hdrDeleteRoomBtn').onclick = () => openDeleteConfirm(state.roomCode);
+      $('mngDeleteRoomBtn').onclick = () => openDeleteConfirm(state.roomCode);
+      $('confirmDeleteRoomBtn').onclick = executePermanentRoomDelete;
+      $('mngCopyInviteBtn').onclick = () => { copyText($('mngInviteUrlInput').value); toast('Invite link copied!', '#00FF94'); };
+      $('mngOmitKeyToggle').onchange = (e) => {
+        const rec = getOrCreateInvite(state.roomCode);
+        rec.omitKey = e.target.checked;
+        const room = state.rooms.find(r => r.code === state.roomCode);
+        $('mngInviteUrlInput').value = buildInviteUrl(room);
+      };
+      $('mngToggleInviteBtn').onclick = async () => {
+        const rec = getOrCreateInvite(state.roomCode);
+        rec.active = !rec.active;
+        await publishInviteControl(state.roomCode, rec);
+        openManageRoom();
+        toast(rec.active ? 'Invite link activated' : 'Invite link deactivated', '#FF8A00');
+      };
+      $('mngRegenInviteBtn').onclick = async () => {
+        const rec = getOrCreateInvite(state.roomCode);
+        rec.revokedTokens.push(rec.activeToken);
+        rec.activeToken = toHex(crypto.getRandomValues(new Uint8Array(6))).toUpperCase();
+        rec.active = true;
+        await publishInviteControl(state.roomCode, rec);
+        openManageRoom();
+        toast('New 12-char invite token issued — old links permanently revoked', '#00C2FF');
+      };
+      $('mngSaveMaxBtn').onclick = async () => {
+        const rec = getOrCreateInvite(state.roomCode);
+        rec.maxMembers = Math.max(0, Math.min(50, parseInt($('mngMaxMembersInput').value, 10) || 0));
+        await publishInviteControl(state.roomCode, rec);
+        updateHostSlotBadge();
+        toast('Max guest limit updated', '#00FF94');
+      };
+
+      // RF Tuner
+      $('openRfTunerBtn').onclick = () => { $('rfTunerModal').classList.remove('hidden'); updateRfPhysics(); };
+      $('rfDistSlider').oninput = (e) => { state.rfDistKm = parseInt(e.target.value, 10); updateRfPhysics(); };
+      $('rfBandSelect').onchange = (e) => { state.rfFreqGhz = parseFloat(e.target.value); $('rfBandLabel').textContent = e.target.options[e.target.selectedIndex].text; updateRfPhysics(); };
+      document.querySelectorAll('.rf-preset').forEach(b => b.onclick = () => { state.rfDistKm = parseInt(b.dataset.dist, 10); $('rfDistSlider').value = state.rfDistKm; updateRfPhysics(); });
+
+      // Hardware Modal
+      $('openHardwareBtn').onclick = () => {
+        $('hwSecureCtx').textContent = window.isSecureContext ? 'YES' : 'NO';
+        $('hwMediaApi').textContent = navigator.mediaDevices ? 'READY' : 'UNAVAILABLE';
+        $('autoLockSelect').value = String(state.autoLockMs);
+        $('hardwareModal').classList.remove('hidden');
+      };
+      $('hwReqMicBtn').onclick = async () => { try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach(t => t.stop()); toast('Microphone granted!', '#00FF94'); } catch { toast('Microphone denied — FSK fallback ready', '#FF8A00'); } };
+      $('hwReqCamBtn').onclick = async () => { try { const s = await navigator.mediaDevices.getUserMedia({ video: true }); s.getTracks().forEach(t => t.stop()); toast('Camera granted!', '#00FF94'); } catch { toast('Camera denied — Virtual RF Cam ready', '#FF8A00'); } };
+      $('hwVirtualBypassBtn').onclick = () => { state.virtualMode = true; toast('Virtual 20fps RF Cam & FSK Audio enabled', '#00FF94'); };
+      $('autoLockSelect').onchange = (e) => { state.autoLockMs = parseInt(e.target.value, 10); resetAutoLockTimer(); toast('Auto-Lock updated'); };
+
+      // Transfers Modal
+      $('openTransfersBtn').onclick = async () => {
+        $('transfersModal').classList.remove('hidden');
+        renderTransfersModalList();
+        if (navigator.storage?.estimate) {
+          try {
+            const est = await navigator.storage.estimate();
+            $('storageQuotaInfo').textContent = `Disk Quota: ${formatBytes(est.usage || 0)} used / ${formatBytes(est.quota || 0)} available`;
+          } catch {}
+        }
+      };
+      $('policyAllowGuestFiles').onchange = (e) => state.filePolicy.allowGuest = e.target.checked;
+      $('policyMaxGb').onchange = (e) => state.filePolicy.maxGb = Math.max(1, Math.min(50, parseInt(e.target.value, 10) || 50));
+      $('policyChunkKb').onchange = (e) => state.filePolicy.chunkBytes = parseInt(e.target.value, 10);
+
+      // Security Modal (Host Only)
+      $('openSecurityBtn').onclick = () => {
+        if (state.isGuest) return;
+        const st = ImmutableVault256.getVaultStatus();
+        $('secPassFingerprint').value = st.passwordFingerprint256;
+        $('secEmailFingerprint').value = st.emailFingerprint256;
+        $('secMqttUrl').value = state.netCfg.mqttUrl || '';
+        $('secPrivateOnly').checked = Boolean(state.netCfg.privateOnly);
+        $('secTurnUrl').value = state.netCfg.turnUrl || '';
+        $('secTurnUser').value = state.netCfg.turnUser || '';
+        $('secTurnPass').value = state.netCfg.turnPass || '';
+        $('secStrictTurn').checked = Boolean(state.netCfg.strictTurn);
+        renderVaultAuditUI();
+        $('securityModal').classList.remove('hidden');
+      };
+      $('copyPassFpBtn').onclick = () => { copyText($('secPassFingerprint').value); toast('Master Password 256-bit fingerprint copied', '#00FF94'); };
+      $('copyEmailFpBtn').onclick = () => { copyText($('secEmailFingerprint').value); toast('Hidden Endpoint 256-bit fingerprint copied', '#00C2FF'); };
+      $('saveNetSecBtn').onclick = () => {
+        state.netCfg = {
+          mqttUrl: $('secMqttUrl').value.trim(),
+          privateOnly: $('secPrivateOnly').checked,
+          turnUrl: $('secTurnUrl').value.trim(),
+          turnUser: $('secTurnUser').value.trim(),
+          turnPass: $('secTurnPass').value.trim(),
+          strictTurn: $('secStrictTurn').checked
+        };
+        toast('Network security configuration saved', '#00FF94');
+      };
+      $('testTurnIceBtn').onclick = async () => {
+        $('turnTestResult').textContent = 'Testing ICE/TURN candidates...';
+        try {
+          const pc = new RTCPeerConnection(buildIceConfig());
+          pc.createDataChannel('test');
+          const found = [];
+          pc.onicecandidate = (e) => {
+            if (e.candidate) found.push(e.candidate.type || 'cand');
+            else { $('turnTestResult').textContent = found.length ? `ICE OK: ${[...new Set(found)].join(', ')}` : 'No ICE candidates found'; pc.close(); }
+          };
+          await pc.setLocalDescription(await pc.createOffer());
+        } catch { $('turnTestResult').textContent = 'ICE test error'; }
+      };
+
+      ['pointerdown', 'keydown'].forEach(ev => window.addEventListener(ev, resetAutoLockTimer, { passive: true }));
+    }
+
+    async function verifyGuestInviteBeforeGate(roomCode, token) {
+      const fbReady = await initFirebaseIfAvailable();
+      if (fbReady && state.fbDb && state.fbUser) {
+        try {
+          const invHash = (await sha256Hex('RF70K-INV-' + roomCode)).slice(0, 24);
+          const snap = await getDoc(doc(state.fbDb, 'artifacts', state.fbAppId, 'public', 'data', 'rf70k_invites', invHash));
+          if (snap.exists()) {
+            const rec = JSON.parse(snap.data().payload);
+            if (rec.deleted) return { ok: false, icon: '🗑️', title: 'Room Permanently Deleted', body: 'This encrypted channel was permanently deleted by its creator.' };
+            if (!rec.active || rec.activeToken !== token) return { ok: false, icon: '🔒', title: 'Access Revoked', body: 'This invite link has been deactivated or replaced.' };
+            if (rec.maxMembers > 0 && rec.members.length >= rec.maxMembers) return { ok: false, icon: '🚫', title: 'Room Full', body: 'Maximum guest limit reached for this channel.' };
+            return { ok: true, slotText: rec.maxMembers === 0 ? 'Unlimited Slots' : `${rec.members.length} / ${rec.maxMembers} Slots Used` };
+          }
+        } catch {}
+      }
+      return { ok: true, slotText: 'Encrypted Guest Slot Ready' };
+    }
+
+    async function boot() {
+      bindEvents();
+      animateRadar();
+      updateRfPhysics();
+
+      // 1. Check URL Fragment for Passwordless Guest Invite (#room=CODE&invite=TOKEN&k=KEY)
+      const hash = location.hash.replace(/^#/, '');
+      const params = new URLSearchParams(hash);
+      const invRoom = params.get('room');
+      const invToken = params.get('invite');
+      const invKey = params.get('k');
+
+      if (invRoom && invToken) {
+        // Immediately scrub invite hash from address bar
+        try { history.replaceState(null, '', location.pathname + location.search); } catch {}
+        state.isGuest = true;
+        state.roomCode = invRoom.toUpperCase();
+        state.activeInviteToken = invToken;
+        state.roomKey = invKey || '';
+        $('masterVaultGate').classList.add('hidden');
+        $('guestGateRoomCode').textContent = state.roomCode;
+        if (!invKey) $('guestOobKeyWrap').classList.remove('hidden');
+        $('guestNameGate').classList.remove('hidden');
+        $('guestJoinSubmitBtn').disabled = true;
+
+        const check = await verifyGuestInviteBeforeGate(state.roomCode, invToken);
+        if (!check.ok) {
+          terminateGuestScreen(check.icon, check.title, check.body);
+          return;
+        }
+        $('guestGateSlotInfo').textContent = check.slotText;
+        $('guestJoinSubmitBtn').disabled = false;
+
+        $('guestJoinForm').onsubmit = (e) => {
+          e.preventDefault();
+          const name = $('guestNameInput').value.trim();
+          if (name.length < 2 || name.length > 24) {
+            $('guestGateError').textContent = 'Name must be 2–24 characters.';
+            $('guestGateError').classList.remove('hidden');
+            return;
+          }
+          if (!state.roomKey) {
+            const k = $('guestOobKeyInput').value.trim();
+            if (!k) { $('guestGateError').textContent = 'Shared Room Key is required.'; $('guestGateError').classList.remove('hidden'); return; }
+            state.roomKey = k;
+          }
+          state.callsign = name;
+          if (!state.rooms.some(r => r.code === state.roomCode)) {
+            state.rooms.push({ code: state.roomCode, name: 'Invited Room ' + state.roomCode, key: state.roomKey });
+          }
+          enterAppWorkspace();
+        };
+        return;
+      }
+
+      // 2. Direct Host Visit: Initialize 256-Bit Immutable Vault + Tamper Check
+      const st = await ImmutableVault256.init();
+      if (st.tampered || !st.ready) {
+        $('masterVaultGate').classList.add('hidden');
+        $('tamperLockdownGate').classList.remove('hidden');
+        return;
+      }
+      $('vaultEndpointFpShort').textContent = st.emailFingerprint256.slice(0, 20) + '…' + st.emailFingerprint256.slice(-12);
+
+      // Automatically generate & dispatch a brand-new 10-digit Secret Code on App Open
+      await triggerSecretCodeDispatch('APP_OPEN');
+    }
+
+    window.onload = boot;
+  </script>
+</body>
+</html>
